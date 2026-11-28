@@ -260,6 +260,32 @@ const Layer = z.discriminatedUnion("type", [
     amount: z.number().min(0).max(0.95),
     mode: z.enum(["even", "bottom", "top", "center"]),
   }),
+  z.object({
+    id: z.string().max(40),
+    name: z.string().max(60),
+    hidden: z.boolean().optional(),
+    protect: z.boolean().optional(),
+    type: z.literal("zone"),
+    x: z.number().min(0).max(100),
+    y: z.number().min(0).max(100),
+    w: z.number().min(1).max(100),
+    h: z.number().min(1).max(100),
+  }),
+  z.object({
+    id: z.string().max(40),
+    name: z.string().max(60),
+    hidden: z.boolean().optional(),
+    protect: z.boolean().optional(),
+    type: z.literal("gradient"),
+    kind: z.enum(["linear", "radial"]),
+    angle: z.number().min(0).max(360),
+    from: Hex,
+    fromOpacity: z.number().min(0).max(1),
+    to: Hex,
+    toOpacity: z.number().min(0).max(1),
+    start: z.number().min(0).max(100),
+    end: z.number().min(0).max(100),
+  }),
 ]);
 const DesignSchema = z.object({ background: Hex, gap: z.number().min(0).max(3), radius: z.number().min(0).max(30), layers: z.array(Layer).max(30) });
 

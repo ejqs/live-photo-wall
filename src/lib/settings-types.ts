@@ -75,7 +75,26 @@ export type QrLayer = LayerBase & {
   textColor: string;
 };
 export type DimLayer = LayerBase & { type: "dim"; amount: number; mode: "even" | "bottom" | "top" | "center" };
-export type DesignLayer = TextLayer | ImageLayer | QrLayer | DimLayer;
+/**
+ * A safe zone: a rectangle (center x/y, width/height, all in % of the wall) where a guest's photo
+ * never makes its first appearance. It can rotate in there later. Invisible on the wall.
+ */
+export type ZoneLayer = LayerBase & { type: "zone"; x: number; y: number; w: number; h: number };
+/** A color fade over the whole wall, e.g. darker at the bottom so text stays readable. */
+export type GradientLayer = LayerBase & {
+  type: "gradient";
+  kind: "linear" | "radial";
+  /** linear only: direction in degrees (0 = fades toward the top, 180 = toward the bottom) */
+  angle: number;
+  from: string;
+  fromOpacity: number;
+  to: string;
+  toOpacity: number;
+  /** where the fade starts and ends, in % along the gradient */
+  start: number;
+  end: number;
+};
+export type DesignLayer = TextLayer | ImageLayer | QrLayer | DimLayer | ZoneLayer | GradientLayer;
 
 export type Design = {
   background: string;

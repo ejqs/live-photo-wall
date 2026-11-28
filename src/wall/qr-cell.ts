@@ -46,3 +46,6 @@ export function coveredCells(cells: Box[], cards: Box[]): number[] {
 
 /** Elements whose cells stay roster-only: a floating QR card, and text or image layers set to protect. */
 export const COVER_SELECTOR = "[data-lpw-cover]";
+
+/** Safe-zone rectangles: a guest photo never makes its first appearance in the cells they touch. */
+export const SAFE_SELECTOR = "[data-lpw-safe]";

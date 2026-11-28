@@ -57,6 +57,42 @@ export function DesignOverlay({
         };
         const down = interactive ? (e: ReactPointerEvent<HTMLElement>) => onLayerPointerDown!(e, layer) : undefined;
         switch (layer.type) {
+          case "zone":
+            // invisible on the wall; the editor draws it so it can be dragged
+            return (
+              <div
+                key={layer.id}
+                onPointerDown={down}
+                data-lpw-safe=""
+                className="absolute"
+                style={{
+                  ...common,
+                  left: `${layer.x - layer.w / 2}%`,
+                  top: `${layer.y - layer.h / 2}%`,
+                  width: `${layer.w}%`,
+                  height: `${layer.h}%`,
+                  outline: undefined,
+                  ...(interactive
+                    ? {
+                        border: `2px ${selectedId === layer.id ? "solid" : "dashed"} #fb7185`,
+                        background: "rgba(251,113,133,.12)",
+                        borderRadius: 6,
+                        zIndex: 30,
+                      }
+                    : { visibility: "hidden" }),
+                }}
+              >
+                {interactive && (
+                  <>
+                    <span className="absolute top-1 left-1 rounded bg-rose-400 px-1 text-[10px] leading-4 font-semibold text-rose-950">{layer.name || "Safe zone"}</span>
+                    {/* drag this corner to resize */}
+                    <span data-lpw-resize="" title="Drag to resize" className="absolute -right-1.5 -bottom-1.5 size-3 cursor-nwse-resize rounded-sm border-2 border-white bg-rose-500" />
+                  </>
+                )}
+              </div>
+            );
+          case "gradient":
+            return <div key={layer.id} className="absolute inset-0" style={{ background: gradientBackground(layer), pointerEvents: "none" }} />;
           case "dim":
             return <div key={layer.id} className="absolute inset-0" style={{ background: dimBackground(layer.amount, layer.mode), pointerEvents: "none" }} />;
           case "text": {
@@ -258,6 +294,20 @@ function QrCell({
       </div>
     </div>
   );
+}
+
+function rgba(hex: string, a: number) {
+  const h = hex.replace("#", "");
+  const f = h.length === 3 ? [...h].map((c) => c + c).join("") : h.slice(0, 6);
+  const n = parseInt(f, 16) || 0;
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a))})`;
+}
+
+export function gradientBackground(l: Extract<DesignLayer, { type: "gradient" }>) {
+  const a = Math.min(l.start, l.end);
+  const b = Math.max(l.start, l.end);
+  const stops = `${rgba(l.from, l.fromOpacity)} ${a}%, ${rgba(l.to, l.toOpacity)} ${b}%`;
+  return l.kind === "radial" ? `radial-gradient(ellipse at center, ${stops})` : `linear-gradient(${l.angle}deg, ${stops})`;
 }
 
 function dimBackground(a: number, mode: "even" | "bottom" | "top" | "center") {

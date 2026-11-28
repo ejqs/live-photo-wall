@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "rea
 import { WHITEN_AND_DROP, checkEffect, type MotionDoc } from "@/wallmotion";
 import { DesignOverlay, FontFaces } from "./design-overlay";
 import { ENGINE_CSS, WallEngine, type Reservation } from "./engine";
-import { COVER_SELECTOR, coveredCells, qrCells } from "./qr-cell";
+import { COVER_SELECTOR, SAFE_SELECTOR, coveredCells, qrCells } from "./qr-cell";
 import { imgUrl, type WallManifest } from "./types";
 
 export type PlayerHandle = {
@@ -115,11 +115,15 @@ export const WallPlayer = forwardRef<PlayerHandle, PlayerProps>(function WallPla
       const engine = engineRef.current;
       if (!engine) return;
       const cards = [...root.querySelectorAll<HTMLElement>(COVER_SELECTOR)].map((e) => e.getBoundingClientRect());
-      engine.setRosterOnly(coveredCells(engine.cellRects(), cards), now());
+      const rects = engine.cellRects();
+      engine.setRosterOnly(coveredCells(rects, cards), now());
+      // safe zones: a guest photo's first appearance never lands in these cells
+      const zones = [...root.querySelectorAll<HTMLElement>(SAFE_SELECTOR)].map((e) => e.getBoundingClientRect());
+      engine.setSafe(coveredCells(rects, zones));
     };
     const ro = new ResizeObserver(measure);
     ro.observe(root);
-    root.querySelectorAll(COVER_SELECTOR).forEach((e) => ro.observe(e));
+    root.querySelectorAll(`${COVER_SELECTOR}, ${SAFE_SELECTOR}`).forEach((e) => ro.observe(e));
     measure();
     return () => ro.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps

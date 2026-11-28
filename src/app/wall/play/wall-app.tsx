@@ -378,6 +378,7 @@ export function WallApp() {
         cells: engine.cellIds(),
         qrCells: engine.blockedCells(),
         rosterCells: engine.rosterOnlyCells(),
+        safeCells: engine.safeCells(),
         grid: engine.grid(),
         aspect: innerWidth / Math.max(1, innerHeight),
         warning,

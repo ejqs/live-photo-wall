@@ -52,6 +52,8 @@ export type WallStatsMessage = {
   qrCells?: number[];
   /** cells under a floating QR card, which only show roster photos */
   rosterCells?: number[];
+  /** cells in a safe zone, where a guest photo never makes its first appearance */
+  safeCells?: number[];
   grid: { cols: number; rows: number };
   /** the wall window's width / height, for the mirror */
   aspect: number;

@@ -64,6 +64,7 @@ export async function buildManifest(wall: typeof walls.$inferSelect): Promise<Wa
       w: p.width,
       h: p.height,
       at: (p.decidedAt ?? p.createdAt).getTime(),
+      shown: !!p.firstShownAt,
     })),
     resyncAt: wall.resyncAt?.getTime() ?? null,
   };

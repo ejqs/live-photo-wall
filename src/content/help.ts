@@ -68,6 +68,8 @@ The design editor shows a frozen grid of your photos with the layers on top. Dra
 - **Image** layers are PNG, SVG or WebP overlays: logos, frames, ribbons. A transparent PNG at the wall's size makes a full frame.
 - **QR card** is the code guests scan. Make it big: about a fifth of the wall's height is readable from across a room.
 - **Dim** darkens the photos so the text stays readable.
+- **Gradient overlay** fades a color over the wall: dark at the bottom behind a title, a soft edge on one side, or a glow from the center. Pick the colors, how see-through each end is, the direction and how far the fade reaches.
+- **Safe zone** is a box you draw where a new guest photo never makes its first appearance, for example behind a podium, under a banner, or at the edge of a projector. The guest sees their photo land somewhere clear; later it can rotate into the zone like any other photo. Drag the box to move it and its corner to resize it. Safe zones don't show on the wall, and if they cover every cell they are ignored so new photos still appear.
 
 Sizes are a percent of the wall's height and positions a percent of its width and height, so one design fits any wall.
 

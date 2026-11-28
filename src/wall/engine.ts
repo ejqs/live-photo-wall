@@ -81,6 +81,10 @@ export class WallEngine {
   /** cells partly under a floating QR card: roster photos only, so no guest photo is ever covered */
   private rosterOnly = new Set<number>();
   private rosterNext = 0;
+  /** safe-zone cells: a guest photo never makes its first appearance here */
+  private safe = new Set<number>();
+  /** guest photos that have been on a wall at least once (manifest flag, or shown by this engine) */
+  private debuted = new Set<string>();
   swaps = 0;
   warning: string | null = null;
 
@@ -125,6 +129,7 @@ export class WallEngine {
     const next = new Set(indices);
     if (next.size === this.blocked.size && [...next].every((i) => this.blocked.has(i))) return;
     this.blocked = next;
+    this.outsideSafe = null;
     for (const c of this.cells) this.applyBlocked(c, now);
     this.fillEmpty(now);
   }
@@ -158,6 +163,41 @@ export class WallEngine {
     for (const c of this.cells) if (next.has(c.index) && c.photoId && !this.isRoster(c.photoId)) c.busyUntil = Math.min(c.busyUntil, now);
   }
 
+  /** Cells in a safe zone (reading-order indices): a guest photo's first appearance never lands here. */
+  setSafe(indices: number[]) {
+    this.safe = new Set(indices);
+    this.outsideSafe = null;
+    // a not-yet-shown guest photo booked into a cell that just became safe goes back in the queue
+    for (const c of this.cells) {
+      if (!c.pending || !this.safe.has(c.index) || !this.isDebut(c.pending.photoId)) continue;
+      const { photoId, hold } = c.pending;
+      c.pending = null;
+      c.busyUntil = 0;
+      if (!this.priority.some((x) => x.id === photoId)) this.priority.unshift({ id: photoId, hold });
+    }
+  }
+
+  safeCells(): number[] {
+    return [...this.safe];
+  }
+
+  /** A guest photo that has never been on a wall: its first appearance must be outside the safe zones. */
+  private isDebut(id: string) {
+    return !this.debuted.has(id) && this.photos.get(id)?.source === "guest";
+  }
+
+  /** Whether `id` may appear in `cell` now. */
+  private allowedIn(cell: Cell, id: string) {
+    return !this.safe.has(cell.index) || !this.safeHasOutside() || !this.isDebut(id);
+  }
+
+  /** Safe zones only apply while some open cell sits outside them, so new guest photos always have somewhere to land. */
+  private safeHasOutside() {
+    if (this.outsideSafe === null) this.outsideSafe = this.cells.some((c) => this.open(c) && !this.safe.has(c.index));
+    return this.outsideSafe;
+  }
+  private outsideSafe: boolean | null = null;
+
   cellRects(): DOMRect[] {
     return this.cells.map((c) => c.el.getBoundingClientRect());
   }
@@ -183,6 +223,7 @@ export class WallEngine {
       if (!first && !this.known.has(p.id) && p.source === "guest" && !this.priority.some((x) => x.id === p.id))
         this.priority.push({ id: p.id, hold: 0 });
       this.known.add(p.id);
+      if (p.shown) this.debuted.add(p.id);
     }
     this.priority = this.priority.filter((x) => this.photos.has(x.id));
     this.order = this.buildOrder(list);
@@ -218,7 +259,7 @@ export class WallEngine {
     if (this.cells.some((c) => c.pending?.photoId === photoId)) return null;
     const plan = (cell: Cell) => planSwap(this.motion.doc, this.motion.sliders, this.motion.params, this.cellVars(cell), this.rng);
     const candidates = this.cells
-      .filter((c) => this.open(c) && !this.rosterOnly.has(c.index) && !c.pending && (c.swap ? c.swap.end : 0) < now + lead && c.photoId !== photoId)
+      .filter((c) => this.open(c) && !this.rosterOnly.has(c.index) && this.allowedIn(c, photoId) && !c.pending && (c.swap ? c.swap.end : 0) < now + lead && c.photoId !== photoId)
       .sort((a, b) => a.lastChanged - b.lastChanged);
     if (!candidates.length) return null;
     const pool = candidates.slice(0, Math.max(1, Math.ceil(candidates.length / 2)));
@@ -360,7 +401,7 @@ export class WallEngine {
     const shown = new Set(this.shownIds());
     for (const c of this.cells) if (c.pending) shown.add(c.pending.photoId);
     if (this.rosterOnly.has(cell.index)) return this.takeRoster(cell, shown, allowRepeat);
-    const pi = this.priority.findIndex((x) => this.ready.has(x.id) && !shown.has(x.id));
+    const pi = this.priority.findIndex((x) => this.ready.has(x.id) && !shown.has(x.id) && this.allowedIn(cell, x.id));
     if (pi >= 0) {
       const [p] = this.priority.splice(pi, 1);
       this.lastTakenHold = p.hold;
@@ -371,22 +412,31 @@ export class WallEngine {
     let i = this.nextId ? this.order.indexOf(this.nextId) : 0;
     if (i < 0) i = 0;
     let fallback: string | null = null;
+    // in a safe zone, a guest photo that has never been shown is skipped but keeps its place in
+    // the rotation, so it debuts in the next cell outside the zones
+    let skipped = false;
     for (let k = 0; k < n; k++) {
       const id = this.order[(i + k) % n];
       if (!this.ready.has(id)) continue;
+      if (!this.allowedIn(cell, id)) {
+        skipped = true;
+        continue;
+      }
       if (shown.has(id) || id === cell.photoId) {
         fallback ??= id === cell.photoId ? null : id;
         continue;
       }
-      this.nextId = this.order[(i + k + 1) % n];
-      if ((i + k + 1) % n === 0 && this.orderMode === "random") this.reshuffle();
+      if (!skipped) {
+        this.nextId = this.order[(i + k + 1) % n];
+        if ((i + k + 1) % n === 0 && this.orderMode === "random") this.reshuffle();
+      }
       return id;
     }
     // fewer ready photos than cells: allow repeats, but never the same photo in place
     if (!allowRepeat) return null;
     for (let k = 0; k < n; k++) {
       const id = this.order[(i + k) % n];
-      if (this.ready.has(id) && id !== cell.photoId) {
+      if (this.ready.has(id) && id !== cell.photoId && this.allowedIn(cell, id)) {
         this.nextId = this.order[(i + k + 1) % n];
         return id;
       }
@@ -443,6 +493,7 @@ export class WallEngine {
     for (const c of this.cells) c.swap?.anims.forEach((a) => a.cancel());
     this.root.replaceChildren();
     this.cells = [];
+    this.outsideSafe = null;
     const n = this.cols * this.rows;
     for (let i = 0; i < n; i++) {
       const el = document.createElement("div");
@@ -504,6 +555,7 @@ export class WallEngine {
       const id = this.take(c, allReady);
       if (!id) continue;
       c.photoId = id;
+      this.debuted.add(id);
       const img = c.imgs[c.oldRole];
       img.src = this.url(id);
       c.busyUntil = Math.max(c.busyUntil, now + 1);
@@ -561,6 +613,7 @@ export class WallEngine {
     c.busyUntil = now + p.total + hold;
     this.swaps++;
     this.opts.onSwap?.();
+    this.debuted.add(photoId);
     this.opts.onShown?.(photoId);
   }
 
