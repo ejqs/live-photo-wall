@@ -62,7 +62,7 @@ export async function buildManifest(wall: typeof walls.$inferSelect): Promise<Wa
     eventName: s.event.name,
     design: s.design.published,
     designVersion: s.design.publishedVersion,
-    motion: { version: s.motion.version, sliders: s.motion.sliders, effect: effect.code, effectName: effect.name, params: effect.params },
+    motion: { version: s.motion.version, sliders: s.motion.sliders, effect: effect.code, effectName: effect.name, params: effect.params, layout: s.motion.layout, fall: s.motion.fall },
     playlist: s.playlist,
     qrUrl,
     fonts: assetRows.filter((a) => a.kind === "font").map((a) => ({ id: a.id, family: `lpw-${a.id.slice(0, 8)}`, url: assetUrl(a.id) })),

@@ -13,6 +13,7 @@ import { createInvite } from "@/lib/invites";
 import { decide, deletePhoto, putBack, removeFromWall, reopen, setCaption } from "@/lib/photos";
 import { createAccount, HttpError, requireRole, setPassword, type Scoped } from "@/lib/session";
 import {
+  DEFAULT_FALL,
   bumpManifest,
   getSetting,
   setSetting,
@@ -342,6 +343,15 @@ const Sliders = z.object({
   rows: z.number().int().min(1).max(16),
 });
 
+const Fall = z.object({
+  speed: z.number().min(0.2).max(4),
+  grow: z.number().min(1).max(5),
+  hold: z.number().min(1).max(60),
+  maxAtOnce: z.number().int().min(1).max(6),
+  tilt: z.number().min(0).max(15),
+  caption: z.boolean(),
+});
+
 export async function saveMotion(input: Omit<MotionSettings, "version">) {
   return run(
     "admin",
@@ -357,7 +367,9 @@ export async function saveMotion(input: Omit<MotionSettings, "version">) {
       if (effectId !== "builtin" && !custom.some((c) => c.id === effectId)) throw new HttpError(400, "Pick an effect that exists.");
       const params = z.record(z.string(), z.record(z.string(), z.number())).parse(input.params);
       const cur = await getSetting(me.eventId, "motion");
-      const next: MotionSettings = { preset: String(input.preset).slice(0, 40), sliders, effectId, custom, params, version: cur.version + 1 };
+      const layout = z.enum(["grid", "fall"]).parse(input.layout ?? "grid");
+      const fall = Fall.parse(input.fall ?? DEFAULT_FALL);
+      const next: MotionSettings = { layout, fall, preset: String(input.preset).slice(0, 40), sliders, effectId, custom, params, version: cur.version + 1 };
       await setSetting(me.eventId, "motion", next);
       await bumpManifest(me.eventId);
       return next.version;

@@ -81,6 +81,8 @@ Your edits save as a draft. The walls only change when you press **Publish to wa
     title: "Motion and custom effects",
     summary: "Presets, sliders, and writing your own effect.",
     body: `
+**Wall style** picks how photos move. **Grid** puts photos in cells that swap one at a time. **Falling photos** drops the grid: photos drift down in loose columns and loop back in at the top as the next photo. When a guest photo appears for the first time, it fades in and grows big while the photos around it move out of its way. It shows the guest's name and caption, then shrinks and falls with the rest. Several can be big at once, and if there's no room the next one waits. A big photo never covers the QR code, a text or image layer, or a safe zone. The swap effects below only apply to the grid.
+
 The built-in effect is **whiten and drop**: a photo fades to white, the cell empties for a moment, then the new photo drops in with a slight tilt and settles.
 
 **Timing** decides how often a swap starts, how many cells can change at once, and the least time a photo stays up. **The swap** sliders shape the effect itself. Presets are starting points.

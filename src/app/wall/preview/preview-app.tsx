@@ -34,7 +34,7 @@ export function PreviewApp({ manifest }: { manifest: WallManifest }) {
 
   const m = useMemo<WallManifest>(() => {
     if (!draft) return manifest;
-    return { ...manifest, wall: { ...manifest.wall, cols: draft.sliders.cols, rows: draft.sliders.rows }, motion: { ...manifest.motion, sliders: draft.sliders } };
+    return { ...manifest, wall: { ...manifest.wall, cols: draft.sliders.cols, rows: draft.sliders.rows }, motion: { ...manifest.motion, sliders: draft.sliders, layout: draft.layout, fall: draft.fall } };
   }, [manifest, draft]);
 
   const override = useMemo<{ doc: MotionDoc; params: Record<string, number> } | null>(() => {
