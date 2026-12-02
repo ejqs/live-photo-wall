@@ -63,7 +63,15 @@ Open http://localhost:3000/sign-in and create the owner account with the email y
 | Admin | Design, motion, walls, settings, exports |
 | Moderator | Approve, reject and take down photos |
 
-There's no public sign-up; the owner creates accounts on the Team page.
+There's no public sign-up. Each event's owner adds their own team on the Team page, with an invite link or a password.
+
+## Several events on one deployment
+
+One deployment can run photo walls for several events. Each event has its own photos, walls, guest links, settings, exports and team, and nobody on one event can see another. Every table holds an `event_id` and every query is scoped by it.
+
+- **Platform admins** (the first account, created on `/sign-in`) see `/platform`. There they create an event and its host's account, and get an invite link to send. The host opens it, chooses a password, and a short setup (`/setup`) walks them through naming the event, the guest page and pairing the first screen. A platform admin can also open any event's admin (an amber bar shows whose event it is), make new invite links when someone forgets their password, switch an event off (its walls, guest links and sign-ins stop; nothing is deleted) or delete it.
+- **Public pages.** The first event (or the one named by `HOME_EVENT_SLUG`) is shown at `/`, `/gallery` and `/video`. Every event has its page at `/e/<slug>`. Guest links (`/u/<code>`) and wall keys already belong to one event, so they need no prefix.
+- **Upgrading** from a single-event install: the migration moves everything into a first event with the address `main`, and makes the existing owner a platform admin. Walls, QR codes and guest links keep working.
 
 ## Content and privacy
 

@@ -1,5 +1,5 @@
 import { Readable } from "node:stream";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { exportsTable } from "@/db/schema";
 import { getMe } from "@/lib/session";
@@ -11,12 +11,12 @@ export const dynamic = "force-dynamic";
 /** Download a finished export: redirect to a signed bucket link, or stream it from local disk. */
 export async function GET(_request: Request, ctx: RouteContext<"/api/admin/exports/[id]">) {
   const me = await getMe();
-  if (!me || me.role === "moderator") return new Response("Unauthorized", { status: 401 });
+  if (!me?.eventId || !me.eventActive || me.role === "moderator") return new Response("Unauthorized", { status: 401 });
   const { id } = await ctx.params;
-  const row = await db.query.exportsTable.findFirst({ where: eq(exportsTable.id, id) });
+  const row = await db.query.exportsTable.findFirst({ where: and(eq(exportsTable.id, id), eq(exportsTable.eventId, me.eventId)) });
   if (!row?.key || row.status !== "done") return new Response("Not ready", { status: 404 });
   if (row.expiresAt && row.expiresAt < new Date()) return new Response("This link has expired. Prepare a new one.", { status: 410 });
-  const ev = await getSetting("event");
+  const ev = await getSetting(me.eventId, "event");
   const ext = row.kind === "zip" ? "zip" : "mp4";
   const name = `${ev.name.replace(/[^\w\- ]+/g, "").trim() || "photos"}-${row.kind === "zip" ? "photos" : "wall"}.${ext}`;
   const signed = await storage().signedUrl(row.key, 3600, name);

@@ -11,8 +11,8 @@ import { getSettings } from "@/lib/settings";
 export const metadata: Metadata = { title: "Guest page" };
 
 export default async function GuestPageSettingsPage() {
-  await requirePage("admin");
-  const [s, assets, url, gallery] = await Promise.all([getSettings(["event", "guest"]), assetList(), guestLinkUrl(), galleryItems()]);
+  const me = await requirePage("admin");
+  const [s, assets, url, gallery] = await Promise.all([getSettings(me.eventId, ["event", "guest"]), assetList(me.eventId), guestLinkUrl(me.eventId), galleryItems(me.eventId)]);
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Guest page" description="What guests see after they scan the QR." />

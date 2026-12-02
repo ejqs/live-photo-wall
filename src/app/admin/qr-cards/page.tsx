@@ -9,8 +9,8 @@ import { getSettings } from "@/lib/settings";
 export const metadata: Metadata = { title: "Table cards" };
 
 export default async function QrCardsPage() {
-  await requirePage("admin");
-  const [s, url] = await Promise.all([getSettings(["event", "design"]), guestLinkUrl()]);
+  const me = await requirePage("admin");
+  const [s, url] = await Promise.all([getSettings(me.eventId, ["event", "design"]), guestLinkUrl(me.eventId)]);
   const qr = s.design.published.layers.find((l) => l.type === "qr");
   return (
     <div className="flex flex-col gap-4">

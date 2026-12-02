@@ -14,7 +14,7 @@ const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".svg": "imag
 /** Upload a font, a PNG/SVG overlay or a logo. Files live in the bucket, never in the repo. */
 export async function POST(request: Request) {
   try {
-    await requireRole("admin");
+    const me = await requireRole("admin");
     const form = await request.formData();
     const file = form.get("file");
     if (!(file instanceof File)) throw new HttpError(400, "No file");
@@ -41,9 +41,9 @@ export async function POST(request: Request) {
     await storage().put(key, buf, mime);
     const [row] = await db
       .insert(assets)
-      .values({ id, kind: isFont ? "font" : "image", name: file.name.slice(0, 120), key, mime, width, height, bytes: buf.length })
+      .values({ id, eventId: me.eventId, kind: isFont ? "font" : "image", name: file.name.slice(0, 120), key, mime, width, height, bytes: buf.length })
       .returning();
-    await bumpManifest();
+    await bumpManifest(me.eventId);
     return Response.json({ asset: { id: row.id, kind: row.kind, name: row.name, url: `/a/${row.id}`, width, height } });
   } catch (e) {
     return jsonError(e);

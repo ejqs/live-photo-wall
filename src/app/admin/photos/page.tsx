@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Photos" };
 export default async function PhotosPage({ searchParams }: PageProps<"/admin/photos">) {
   const me = await requirePage("moderator");
   const sp = await searchParams;
-  const [pending, rows, s] = await Promise.all([pendingItems(), photoRows(), getSettings(["guest", "playlist", "manifest"])]);
+  const [pending, rows, s] = await Promise.all([pendingItems(me.eventId), photoRows(me.eventId), getSettings(me.eventId, ["guest", "playlist", "manifest"])]);
   const tab = typeof sp.tab === "string" ? sp.tab : "queue";
   return (
     <div className="flex flex-col gap-4">

@@ -2,12 +2,15 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { addTeamMember, removeTeamMember, resetTeamPassword, setTeamRole } from "@/app/admin/actions";
+import { addTeamMember, removeTeamMember, resetTeamPassword, setTeamRole, teamInviteLink } from "@/app/admin/actions";
+import { InviteDialog, type ShownInvite } from "@/components/platform/invite-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { Role } from "@/lib/auth";
@@ -25,10 +28,12 @@ function randomPassword() {
   return Array.from(crypto.getRandomValues(new Uint8Array(14)), (b) => a[b % a.length]).join("");
 }
 
-export function TeamManager({ members, meId }: { members: Member[]; meId: string }) {
+export function TeamManager({ members, meId, eventName }: { members: Member[]; meId: string; eventName: string }) {
   const [pending, start] = useTransition();
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", password: randomPassword(), role: "moderator" as Role });
+  const [how, setHow] = useState<"invite" | "password">("invite");
+  const [invite, setInvite] = useState<ShownInvite | null>(null);
 
   return (
     <div className="flex max-w-3xl flex-col gap-4">
@@ -36,7 +41,7 @@ export function TeamManager({ members, meId }: { members: Member[]; meId: string
         <CardHeader className="flex flex-row items-start justify-between gap-3">
           <div className="flex flex-col gap-1.5">
             <CardTitle>Team</CardTitle>
-            <CardDescription>There’s no public sign-up. You create each account and share the password yourself.</CardDescription>
+            <CardDescription>There’s no public sign-up. Add each person here and send them their invite link (or a password) yourself.</CardDescription>
           </div>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
@@ -45,7 +50,11 @@ export function TeamManager({ members, meId }: { members: Member[]; meId: string
             <DialogContent>
               <DialogHeader>
                 <DialogTitle>Add a team member</DialogTitle>
-                <DialogDescription>Copy the password before you close this. They can sign in right away.</DialogDescription>
+                <DialogDescription>
+                  {how === "invite"
+                    ? "You get a link to send them. They open it and choose their own password."
+                    : "Copy the password before you close this. They can sign in right away."}
+                </DialogDescription>
               </DialogHeader>
               <FieldGroup>
                 <Field>
@@ -57,15 +66,34 @@ export function TeamManager({ members, meId }: { members: Member[]; meId: string
                   <Input id="t-email" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
                 </Field>
                 <Field>
-                  <FieldLabel htmlFor="t-pw">Password</FieldLabel>
-                  <div className="flex gap-2">
-                    <Input id="t-pw" className="font-mono" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-                    <Button type="button" variant="outline" onClick={() => navigator.clipboard?.writeText(form.password).then(() => toast.success("Copied"))}>
-                      Copy
-                    </Button>
-                  </div>
-                  <FieldDescription>At least 10 characters.</FieldDescription>
+                  <FieldLabel>How they get in</FieldLabel>
+                  <RadioGroup value={how} onValueChange={(v) => setHow(v as "invite" | "password")} className="flex gap-4">
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem id="t-how-invite" value="invite" />
+                      <Label htmlFor="t-how-invite" className="font-normal">
+                        Invite link
+                      </Label>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <RadioGroupItem id="t-how-pw" value="password" />
+                      <Label htmlFor="t-how-pw" className="font-normal">
+                        I&apos;ll set a password
+                      </Label>
+                    </div>
+                  </RadioGroup>
                 </Field>
+                {how === "password" && (
+                  <Field>
+                    <FieldLabel htmlFor="t-pw">Password</FieldLabel>
+                    <div className="flex gap-2">
+                      <Input id="t-pw" className="font-mono" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                      <Button type="button" variant="outline" onClick={() => navigator.clipboard?.writeText(form.password).then(() => toast.success("Copied"))}>
+                        Copy
+                      </Button>
+                    </div>
+                    <FieldDescription>At least 10 characters.</FieldDescription>
+                  </Field>
+                )}
                 <Field>
                   <FieldLabel>Role</FieldLabel>
                   <Select value={form.role} onValueChange={(role) => setForm({ ...form, role: role as Role })}>
@@ -85,12 +113,13 @@ export function TeamManager({ members, meId }: { members: Member[]; meId: string
                   disabled={pending}
                   onClick={() =>
                     start(async () => {
-                      const r = await addTeamMember(form);
+                      const r = await addTeamMember({ ...form, password: how === "password" ? form.password : "" });
                       if (!r.ok) {
                         toast.error(r.error);
                         return;
                       }
                       toast.success(`Added ${form.name}`);
+                      if (r.data) setInvite({ ...r.data, who: form.name, event: eventName });
                       setOpen(false);
                       setForm({ name: "", email: "", password: randomPassword(), role: "moderator" });
                     })
@@ -153,6 +182,20 @@ export function TeamManager({ members, meId }: { members: Member[]; meId: string
                           size="sm"
                           variant="ghost"
                           disabled={pending}
+                          onClick={() =>
+                            start(async () => {
+                              const r = await teamInviteLink(m.id);
+                              if (!r.ok || !r.data) return void toast.error(r.ok ? "Try again." : r.error);
+                              setInvite({ ...r.data, who: m.name, event: eventName });
+                            })
+                          }
+                        >
+                          Invite link
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={pending}
                           onClick={() => {
                             const pw = randomPassword();
                             start(async () => {
@@ -190,6 +233,7 @@ export function TeamManager({ members, meId }: { members: Member[]; meId: string
           </Table>
         </CardContent>
       </Card>
+      <InviteDialog invite={invite} onClose={() => setInvite(null)} />
       <Card>
         <CardHeader>
           <CardTitle>Roles</CardTitle>

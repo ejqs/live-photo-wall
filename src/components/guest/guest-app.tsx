@@ -66,15 +66,15 @@ export function GuestApp(props: {
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch("/api/guest/photos", { cache: "no-store" });
+      const res = await fetch(`/api/guest/photos?u=${encodeURIComponent(props.slug)}`, { cache: "no-store" });
       if (res.ok) setPhotos((await res.json()).photos);
     } catch {}
-  }, []);
+  }, [props.slug]);
 
   // live updates: status changes and fast-lane countdowns
   useEffect(() => {
     if (props.preview) return;
-    const es = new EventSource("/api/guest/events");
+    const es = new EventSource(`/api/guest/events?u=${encodeURIComponent(props.slug)}`);
     es.onmessage = (m) => {
       try {
         const e = JSON.parse(m.data);
@@ -90,7 +90,7 @@ export function GuestApp(props: {
       setTimeout(refresh, 3000);
     };
     return () => es.close();
-  }, [refresh, props.preview, conn]);
+  }, [refresh, props.preview, props.slug, conn]);
 
   // backup for a dropped live connection: check again while a photo waits for review or a countdown
   const waiting = photos.some((p) => p.status === "pending" || (p.status === "approved" && !p.firstShownAt));

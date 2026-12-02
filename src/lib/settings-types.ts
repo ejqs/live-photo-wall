@@ -144,6 +144,16 @@ export type SettingsMap = {
   playlist: PlaylistSettings;
   landing: LandingSettings;
   manifest: { version: number };
+  /** First-run setup for a new host. Events created before onboarding existed are marked done by the migration. */
+  onboarding: OnboardingSettings;
+};
+
+export type OnboardingSettings = {
+  completedAt: string | null;
+  /** Finished with "Skip for now" instead of going through every step. */
+  skipped: boolean;
+  /** The "Getting started" checklist on the overview was dismissed. */
+  checklistHidden: boolean;
 };
 export type SettingsKey = keyof SettingsMap;
 
@@ -204,6 +214,7 @@ export const DEFAULT_DESIGN: Design = {
 };
 
 export const DEFAULTS: SettingsMap = {
+  onboarding: { completedAt: null, skipped: false, checklistHidden: false },
   event: { name: "Your Event", endsAt: null, retentionDays: 30, publicUrl: null },
   guest: {
     open: true,

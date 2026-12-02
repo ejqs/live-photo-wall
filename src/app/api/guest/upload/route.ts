@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ensureGuest, isValidLink } from "@/lib/guest";
+import { ensureGuest, eventForLink } from "@/lib/guest";
 import { uploadsUsed } from "@/lib/guest-photos";
 import { ingestPhoto, MAX_UPLOAD_BYTES } from "@/lib/photos";
 import { HttpError, jsonError } from "@/lib/session";
@@ -25,16 +25,18 @@ export async function POST(request: Request) {
     const file = form.get("file");
     if (!(file instanceof File) || file.size === 0) throw new HttpError(400, "Choose a photo first.");
     if (file.size > MAX_UPLOAD_BYTES) throw new HttpError(413, "That photo is larger than 25 MB.");
-    if (!(await isValidLink(f.slug))) throw new HttpError(410, "This link has expired. Scan the QR on the wall again.");
-    const settings = await getSetting("guest");
+    const eventId = await eventForLink(f.slug);
+    if (!eventId) throw new HttpError(410, "This link has expired. Scan the QR on the wall again.");
+    const settings = await getSetting(eventId, "guest");
     if (!settings.open) throw new HttpError(403, "Uploads are closed. Thanks for sharing!");
     if (settings.captionRequired && !f.caption.trim()) throw new HttpError(400, "Please add a caption.");
-    const guest = await ensureGuest(f.name);
+    const guest = await ensureGuest(eventId, f.name);
     if (guest.blocked) throw new HttpError(403, "Uploads are closed. Thanks for sharing!");
     if ((await uploadsUsed(guest.id)) >= settings.perGuest)
       throw new HttpError(429, `You've shared ${settings.perGuest} photos, the most each person can add. Thank you!`);
     const takenAt = f.takenAt ? new Date(f.takenAt) : null;
     const { photo } = await ingestPhoto({
+      eventId,
       buffer: Buffer.from(await file.arrayBuffer()),
       source: "guest",
       guestId: guest.id,

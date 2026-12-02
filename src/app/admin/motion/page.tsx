@@ -8,8 +8,8 @@ import { getSetting } from "@/lib/settings";
 export const metadata: Metadata = { title: "Motion & timing" };
 
 export default async function MotionPage() {
-  await requirePage("admin");
-  const [motion, manifest] = await Promise.all([getSetting("motion"), previewManifest(60)]);
+  const me = await requirePage("admin");
+  const [motion, manifest] = await Promise.all([getSetting(me.eventId, "motion"), previewManifest(me.eventId, 60)]);
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title="Motion & timing" description="How photos swap on the walls. The preview plays your changes before you send them." />

@@ -56,11 +56,11 @@ export async function uploadsUsed(guestId: string) {
 
 export type GalleryItem = { id: string; thumb: string; view: string; name: string | null; caption: string | null; w: number; h: number; at: number };
 
-export async function galleryItems(): Promise<GalleryItem[]> {
+export async function galleryItems(eventId: string): Promise<GalleryItem[]> {
   const rows = await db
     .select()
     .from(photos)
-    .where(and(eq(photos.status, "approved"), isNull(photos.removedAt), isNull(photos.filesDeletedAt), eq(photos.source, "guest")))
+    .where(and(eq(photos.eventId, eventId), eq(photos.status, "approved"), isNull(photos.removedAt), isNull(photos.filesDeletedAt), eq(photos.source, "guest")))
     .orderBy(desc(photos.decidedAt))
     .limit(2000);
   return rows.map((p) => ({

@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { GalleryGrid } from "@/components/guest/gallery-grid";
 import { LinkExpired } from "@/components/guest/link-expired";
 import { Button } from "@/components/ui/button";
-import { isValidLink } from "@/lib/guest";
+import { eventForLink, eventOfAnyLink } from "@/lib/guest";
 import { galleryItems } from "@/lib/guest-photos";
 import { getSettings } from "@/lib/settings";
 
@@ -13,10 +13,14 @@ export const metadata: Metadata = { title: "Everyone's photos" };
 
 export default async function GuestGallery({ params }: PageProps<"/u/[slug]/gallery">) {
   const { slug } = await params;
-  const s = await getSettings(["event", "guest"]);
-  if (!(await isValidLink(slug))) return <LinkExpired eventName={s.event.name} />;
+  const eventId = await eventForLink(slug);
+  if (!eventId) {
+    const old = await eventOfAnyLink(slug);
+    return <LinkExpired eventName={old ? (await getSettings(old, ["event"])).event.name : "This event"} />;
+  }
+  const s = await getSettings(eventId, ["event", "guest"]);
   if (!s.guest.gallery) notFound();
-  const items = await galleryItems();
+  const items = await galleryItems(eventId);
   return (
     <main className="mx-auto flex min-h-dvh max-w-3xl flex-col gap-4 px-3 pt-5 pb-10">
       <header className="flex items-center justify-between gap-3">
@@ -30,7 +34,7 @@ export default async function GuestGallery({ params }: PageProps<"/u/[slug]/gall
           </Button>
         )}
       </header>
-      <GalleryGrid initial={items} />
+      <GalleryGrid initial={items} scope={{ u: slug }} />
     </main>
   );
 }

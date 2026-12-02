@@ -3,6 +3,7 @@
 import { headers } from "next/headers";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
+import { createEvent } from "@/lib/events";
 import { createAccount, hasAnyUser, HttpError } from "@/lib/session";
 
 const Setup = z.object({
@@ -11,7 +12,7 @@ const Setup = z.object({
   password: z.string().min(10).max(256),
 });
 
-/** First run only: create the owner account and sign in. */
+/** First run only: create the first event and its owner (who is also the platform admin), then sign in. */
 export async function setupOwner(input: z.infer<typeof Setup>): Promise<{ error?: string }> {
   if (await hasAnyUser()) return { error: "This app already has an owner. Sign in instead." };
   const parsed = Setup.safeParse(input);
@@ -20,7 +21,8 @@ export async function setupOwner(input: z.infer<typeof Setup>): Promise<{ error?
   const allowed = process.env.OWNER_EMAIL?.trim().toLowerCase();
   if (allowed && parsed.data.email.toLowerCase() !== allowed) return { error: "Use the owner email configured for this deployment." };
   try {
-    await createAccount({ ...parsed.data, role: "owner" });
+    const ev = await createEvent({ name: "Your Event", by: parsed.data.email });
+    await createAccount({ ...parsed.data, role: "owner", eventId: ev.id, platformAdmin: true });
     await auth.api.signInEmail({ body: { email: parsed.data.email, password: parsed.data.password }, headers: await headers() });
     return {};
   } catch (e) {

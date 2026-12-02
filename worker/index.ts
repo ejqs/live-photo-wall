@@ -3,7 +3,7 @@
  *
  * - Renders MP4 exports: opens /wall/render in headless Chromium, steps the wall's virtual clock
  *   one frame at a time, and pipes screenshots into ffmpeg. Never drops a frame.
- * - Deletes guest photo files once the retention period after the event has passed.
+ * - Deletes guest photo files once the retention period after each event has passed.
  * - Deletes export files whose download link has expired.
  *
  * Run with: npm run worker  (needs Chromium and ffmpeg; see worker/Dockerfile)
@@ -14,10 +14,10 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { and, asc, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lt, ne } from "drizzle-orm";
 import { chromium, type Browser } from "playwright-core";
 import { db } from "@/db";
-import { exportsTable, photos } from "@/db/schema";
+import { events, exportsTable, photos } from "@/db/schema";
 import { appUrl } from "@/lib/env";
 import { renderToken, type Mp4Options } from "@/lib/render-token";
 import { bumpManifest, getSetting } from "@/lib/settings";
@@ -129,22 +129,40 @@ async function renderMp4(row: typeof exportsTable.$inferSelect) {
   }
 }
 
-/** Guest photo files are deleted `retentionDays` after the event ends. Roster photos are kept. */
+/** Guest photo files are deleted `retentionDays` after each event ends. Roster photos are kept. */
 async function retention() {
-  const event = await getSetting("event");
+  for (const ev of await db.select({ id: events.id }).from(events)) {
+    try {
+      await retentionFor(ev.id);
+    } catch (e) {
+      console.error(`retention ${ev.id}`, e);
+    }
+  }
+}
+
+async function retentionFor(eventId: string) {
+  const event = await getSetting(eventId, "event");
   if (!event.endsAt) return;
   const cutoff = new Date(event.endsAt).getTime() + event.retentionDays * 86400_000;
   if (Date.now() < cutoff) return;
-  const due = await db.select().from(photos).where(and(eq(photos.source, "guest"), isNull(photos.filesDeletedAt))).limit(500);
+  const due = await db
+    .select()
+    .from(photos)
+    .where(and(eq(photos.eventId, eventId), eq(photos.source, "guest"), isNull(photos.filesDeletedAt)))
+    .limit(500);
   if (!due.length) return;
   const s = storage();
   for (const p of due) {
-    const shared = await db.query.photos.findFirst({ where: and(eq(photos.hash, p.hash), eq(photos.source, "roster")) });
+    // files are shared by hash: keep them while any other photo (in any event) still uses them
+    const shared = await db.query.photos.findFirst({
+      where: and(eq(photos.hash, p.hash), ne(photos.id, p.id), isNull(photos.filesDeletedAt)),
+      columns: { id: true },
+    });
     if (!shared) await Promise.allSettled([s.delete(keys.orig(p.hash)), s.delete(keys.view(p.hash)), s.delete(keys.thumb(p.hash))]);
     await db.update(photos).set({ filesDeletedAt: new Date(), removedAt: p.removedAt ?? new Date() }).where(eq(photos.id, p.id));
   }
-  await bumpManifest();
-  log(`retention: deleted files for ${due.length} guest photos`);
+  await bumpManifest(eventId);
+  log(`retention: deleted files for ${due.length} guest photos in event ${eventId}`);
 }
 
 async function expiredExports() {

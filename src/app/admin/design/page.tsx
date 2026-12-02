@@ -11,8 +11,8 @@ import { imgUrl } from "@/wall/types";
 export const metadata: Metadata = { title: "Design" };
 
 export default async function DesignPage() {
-  await requirePage("admin");
-  const [s, assets, photos, walls, qrUrl] = await Promise.all([getSettings(["design", "motion"]), assetList(), rotationPhotos(), wallList(), guestLinkUrl()]);
+  const me = await requirePage("admin");
+  const [s, assets, photos, walls, qrUrl] = await Promise.all([getSettings(me.eventId, ["design", "motion"]), assetList(me.eventId), rotationPhotos(me.eventId), wallList(me.eventId), guestLinkUrl(me.eventId)]);
   const wallSizes = walls
     .filter((w) => w.status?.width && w.status?.height)
     .map((w) => ({ name: w.name, w: w.status!.width, h: w.status!.height }))

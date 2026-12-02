@@ -1,12 +1,12 @@
 import "server-only";
-import { asc, desc, eq, sum } from "drizzle-orm";
+import { and, asc, desc, eq, sum } from "drizzle-orm";
 import { db } from "@/db";
 import { photos, walls } from "@/db/schema";
 import { imgUrl } from "@/wall/types";
 import type { QueueItem } from "@/components/admin/approval-queue";
 
-export async function pendingItems(limit = 200): Promise<QueueItem[]> {
-  const rows = await db.select().from(photos).where(eq(photos.status, "pending")).orderBy(asc(photos.createdAt)).limit(limit);
+export async function pendingItems(eventId: string, limit = 200): Promise<QueueItem[]> {
+  const rows = await db.select().from(photos).where(and(eq(photos.eventId, eventId), eq(photos.status, "pending"))).orderBy(asc(photos.createdAt)).limit(limit);
   return rows.map((p) => ({
     id: p.id,
     thumb: imgUrl("thumb", p.hash),
@@ -20,12 +20,12 @@ export async function pendingItems(limit = 200): Promise<QueueItem[]> {
   }));
 }
 
-export async function wallList() {
-  return db.select().from(walls).orderBy(desc(walls.primary), asc(walls.createdAt));
+export async function wallList(eventId: string) {
+  return db.select().from(walls).where(eq(walls.eventId, eventId)).orderBy(desc(walls.primary), asc(walls.createdAt));
 }
 
-export async function totalBytes() {
-  const [r] = await db.select({ n: sum(photos.bytes) }).from(photos);
+export async function totalBytes(eventId: string) {
+  const [r] = await db.select({ n: sum(photos.bytes) }).from(photos).where(eq(photos.eventId, eventId));
   return Number(r?.n ?? 0);
 }
 
@@ -46,8 +46,8 @@ export type PhotoRow = {
   createdAt: number;
 };
 
-export async function photoRows(): Promise<PhotoRow[]> {
-  const rows = await db.select().from(photos).orderBy(desc(photos.createdAt)).limit(5000);
+export async function photoRows(eventId: string): Promise<PhotoRow[]> {
+  const rows = await db.select().from(photos).where(eq(photos.eventId, eventId)).orderBy(desc(photos.createdAt)).limit(5000);
   return rows.map((p) => ({
     id: p.id,
     thumb: imgUrl("thumb", p.hash),
@@ -66,17 +66,18 @@ export async function photoRows(): Promise<PhotoRow[]> {
 
 export type AssetItem = { id: string; kind: "font" | "image"; name: string; url: string; width: number | null; height: number | null; bytes: number };
 
-export async function assetList(): Promise<AssetItem[]> {
+export async function assetList(eventId: string): Promise<AssetItem[]> {
   const { assets } = await import("@/db/schema");
-  const rows = await db.select().from(assets).orderBy(asc(assets.createdAt));
+  const rows = await db.select().from(assets).where(eq(assets.eventId, eventId)).orderBy(asc(assets.createdAt));
   return rows.map((a) => ({ id: a.id, kind: a.kind, name: a.name, url: `/a/${a.id}`, width: a.width, height: a.height, bytes: a.bytes }));
 }
 
 /** A manifest for previews in the admin (design editor, motion preview). Not tied to a real wall. */
-export async function previewManifest(limit = 80) {
+export async function previewManifest(eventId: string, limit = 80) {
   const { buildManifest } = await import("@/lib/manifest");
   const m = await buildManifest({
     id: "preview",
+    eventId,
     name: "Preview",
     key: "PREVIEW",
     primary: false,

@@ -5,7 +5,7 @@ import { EventEmitter } from "node:events";
  * In-process event bus feeding the server-sent event streams (walls, guests, admin).
  * The app runs as a single web service, so no external broker is needed.
  */
-export type BusEvent =
+export type BusEvent = { eventId: string } & (
   | { type: "manifest"; version: number }
   | { type: "resync"; wallId: string | null }
   | { type: "approved"; photoId: string }
@@ -14,7 +14,8 @@ export type BusEvent =
   | { type: "reservation"; guestId: string | null; photoId: string; row: number; col: number; rows: number; cols: number; showAt: number; hold: number; wallName: string }
   | { type: "gallery" }
   | { type: "walls" }
-  | { type: "exports" };
+  | { type: "exports" }
+);
 
 const g = globalThis as unknown as { __lpwBus?: EventEmitter };
 const emitter = (g.__lpwBus ??= (() => {
@@ -36,6 +37,8 @@ export function subscribe(fn: (e: BusEvent) => void): () => void {
 export function sseResponse(
   request: Request,
   opts: {
+    /** Only bus events of this event are forwarded. */
+    eventId: string;
     filter: (e: BusEvent) => unknown | null | undefined;
     initial?: () => Promise<unknown[]> | unknown[];
     heartbeatMs?: number;
@@ -57,6 +60,7 @@ export function sseResponse(
         }
       };
       const unsub = subscribe((e) => {
+        if (e.eventId !== opts.eventId) return;
         const out = opts.filter(e);
         if (out !== null && out !== undefined) send(out);
       });

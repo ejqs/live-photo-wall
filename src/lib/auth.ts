@@ -20,6 +20,8 @@ export const auth = betterAuth({
   user: {
     additionalFields: {
       role: { type: "string", required: true, defaultValue: "moderator", input: false },
+      eventId: { type: "string", required: false, input: false },
+      platformAdmin: { type: "boolean", required: false, defaultValue: false, input: false },
     },
   },
   session: {

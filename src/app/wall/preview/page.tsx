@@ -8,6 +8,6 @@ export const metadata: Metadata = { title: "Motion preview" };
 
 /** Full-screen preview of unsaved motion settings, fed from the Motion page over a BroadcastChannel. */
 export default async function PreviewPage() {
-  await requirePage("admin");
-  return <PreviewApp manifest={await previewManifest(200)} />;
+  const me = await requirePage("admin");
+  return <PreviewApp manifest={await previewManifest(me.eventId, 200)} />;
 }

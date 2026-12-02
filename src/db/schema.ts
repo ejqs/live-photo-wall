@@ -9,6 +9,7 @@ import {
   real,
   text,
   timestamp,
+  primaryKey,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
@@ -20,21 +21,66 @@ const id = () =>
     .$defaultFn(() => crypto.randomUUID());
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 
-/** Key/value settings. Each key holds one JSON document (see src/lib/settings.ts). */
-export const settings = pgTable("settings", {
-  key: text("key").primaryKey(),
-  value: jsonb("value").notNull(),
-  version: integer("version").notNull().default(1),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
-
-/** People who uploaded from the guest page. The id lives in an httpOnly cookie. */
-export const guests = pgTable("guests", {
+/**
+ * An event space. Everything below (settings, photos, walls, guests, ...) belongs to exactly one event,
+ * and every query is scoped by `event_id`. Events are created by a platform admin on /platform.
+ */
+export const events = pgTable("events", {
   id: id(),
+  /** Public address of the event page: /e/<slug> */
+  slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
-  blocked: boolean("blocked").notNull().default(false),
+  /** Turned off by a platform admin: hosts can't sign in, walls and guest links stop working. */
+  disabledAt: timestamp("disabled_at", { withTimezone: true }),
+  createdBy: text("created_by"),
   createdAt: createdAt(),
 });
+
+const eventId = () =>
+  text("event_id")
+    .notNull()
+    .references(() => events.id, { onDelete: "cascade" });
+
+/** One-time links a new host (or a team member) opens to choose their password. Only the sha256 of the token is stored. */
+export const invites = pgTable(
+  "invites",
+  {
+    id: id(),
+    tokenHash: text("token_hash").notNull().unique(),
+    userId: text("user_id").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    usedAt: timestamp("used_at", { withTimezone: true }),
+    createdBy: text("created_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("invites_user_idx").on(t.userId)],
+);
+
+/** Key/value settings. Each key holds one JSON document (see src/lib/settings.ts). */
+export const settings = pgTable(
+  "settings",
+  {
+    eventId: eventId(),
+    key: text("key").notNull(),
+    value: jsonb("value").notNull(),
+    version: integer("version").notNull().default(1),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.key] })],
+);
+
+/** People who uploaded from the guest page. The id lives in an httpOnly cookie. */
+export const guests = pgTable(
+  "guests",
+  {
+    id: id(),
+    eventId: eventId(),
+    name: text("name").notNull(),
+    blocked: boolean("blocked").notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index("guests_event_idx").on(t.eventId)],
+);
 
 export type PhotoSource = "guest" | "roster";
 export type PhotoStatus = "pending" | "approved" | "rejected";
@@ -43,6 +89,7 @@ export const photos = pgTable(
   "photos",
   {
     id: id(),
+    eventId: eventId(),
     source: text("source").$type<PhotoSource>().notNull(),
     status: text("status").$type<PhotoStatus>().notNull().default("pending"),
     /** Taken off the wall (still kept for exports). Undo by clearing it. */
@@ -70,46 +117,62 @@ export const photos = pgTable(
     filesDeletedAt: timestamp("files_deleted_at", { withTimezone: true }),
   },
   (t) => [
-    index("photos_status_idx").on(t.status, t.source),
+    index("photos_event_status_idx").on(t.eventId, t.status, t.source),
     index("photos_guest_idx").on(t.guestId),
-    uniqueIndex("photos_roster_hash_idx").on(t.hash).where(sql`${t.source} = 'roster'`),
+    index("photos_hash_idx").on(t.hash),
+    uniqueIndex("photos_roster_hash_idx").on(t.eventId, t.hash).where(sql`${t.source} = 'roster'`),
   ],
 );
 
 /** Uploaded fonts, PNG overlays and logos. */
-export const assets = pgTable("assets", {
-  id: id(),
-  kind: text("kind").$type<"font" | "image">().notNull(),
-  name: text("name").notNull(),
-  key: text("key").notNull(),
-  mime: text("mime").notNull(),
-  width: integer("width"),
-  height: integer("height"),
-  bytes: integer("bytes").notNull(),
-  createdAt: createdAt(),
-});
+export const assets = pgTable(
+  "assets",
+  {
+    id: id(),
+    eventId: eventId(),
+    kind: text("kind").$type<"font" | "image">().notNull(),
+    name: text("name").notNull(),
+    key: text("key").notNull(),
+    mime: text("mime").notNull(),
+    width: integer("width"),
+    height: integer("height"),
+    bytes: integer("bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("assets_event_idx").on(t.eventId)],
+);
 
 /** Guest upload links. Rotating creates a new one and lets the old one expire after a grace period. */
-export const guestLinks = pgTable("guest_links", {
-  slug: text("slug").primaryKey(),
-  createdAt: createdAt(),
-  expiresAt: timestamp("expires_at", { withTimezone: true }),
-});
+export const guestLinks = pgTable(
+  "guest_links",
+  {
+    slug: text("slug").primaryKey(),
+    eventId: eventId(),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+  },
+  (t) => [index("guest_links_event_idx").on(t.eventId)],
+);
 
 /** A display (LED wall, lobby screen). Paired with a short key. */
-export const walls = pgTable("walls", {
-  id: id(),
-  name: text("name").notNull(),
-  key: text("key").notNull().unique(),
-  primary: boolean("primary").notNull().default(false),
-  cols: integer("cols"),
-  rows: integer("rows"),
-  showQr: boolean("show_qr").notNull().default(true),
-  resyncAt: timestamp("resync_at", { withTimezone: true }),
-  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
-  status: jsonb("status").$type<WallStatus>(),
-  createdAt: createdAt(),
-});
+export const walls = pgTable(
+  "walls",
+  {
+    id: id(),
+    eventId: eventId(),
+    name: text("name").notNull(),
+    key: text("key").notNull().unique(),
+    primary: boolean("primary").notNull().default(false),
+    cols: integer("cols"),
+    rows: integer("rows"),
+    showQr: boolean("show_qr").notNull().default(true),
+    resyncAt: timestamp("resync_at", { withTimezone: true }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    status: jsonb("status").$type<WallStatus>(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("walls_event_idx").on(t.eventId)],
+);
 
 export type WallStatus = {
   manifestVersion: number;
@@ -150,20 +213,25 @@ export const reservations = pgTable(
 export type ExportKind = "zip" | "mp4";
 export type ExportStatus = "queued" | "running" | "done" | "failed";
 
-export const exportsTable = pgTable("exports", {
-  id: id(),
-  kind: text("kind").$type<ExportKind>().notNull(),
-  status: text("status").$type<ExportStatus>().notNull().default("queued"),
-  options: jsonb("options").$type<Record<string, unknown>>().notNull().default({}),
-  progress: real("progress").notNull().default(0),
-  key: text("key"),
-  bytes: bigint("bytes", { mode: "number" }),
-  error: text("error"),
-  requestedBy: text("requested_by"),
-  createdAt: createdAt(),
-  finishedAt: timestamp("finished_at", { withTimezone: true }),
-  expiresAt: timestamp("expires_at", { withTimezone: true }),
-});
+export const exportsTable = pgTable(
+  "exports",
+  {
+    id: id(),
+    eventId: eventId(),
+    kind: text("kind").$type<ExportKind>().notNull(),
+    status: text("status").$type<ExportStatus>().notNull().default("queued"),
+    options: jsonb("options").$type<Record<string, unknown>>().notNull().default({}),
+    progress: real("progress").notNull().default(0),
+    key: text("key"),
+    bytes: bigint("bytes", { mode: "number" }),
+    error: text("error"),
+    requestedBy: text("requested_by"),
+    createdAt: createdAt(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+  },
+  (t) => [index("exports_event_idx").on(t.eventId)],
+);
 
 /** Log of photos taken off the wall from the stats screen or admin, for undo and audit. */
 export const removals = pgTable("removals", {

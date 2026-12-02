@@ -67,6 +67,11 @@ export function AdminNav({ me, eventName, pending: initialPending }: { me: Me; e
       </div>
       <div className="hidden grow md:block" />
       <div className="flex gap-1 md:flex-col">
+        {me.platformAdmin && (
+          <Link href="/platform" className="rounded-md px-2.5 py-2 text-sm hover:bg-accent">
+            All events
+          </Link>
+        )}
         <Link href="/admin/help" className={cn("rounded-md px-2.5 py-2 text-sm hover:bg-accent", active("/admin/help") && "bg-accent font-semibold")}>
           Help &amp; docs
         </Link>

@@ -1,12 +1,15 @@
 import { sseResponse } from "@/lib/bus";
-import { guestIdFromCookie } from "@/lib/guest";
+import { eventOfAnyLink, guestIdFromCookie } from "@/lib/guest";
 
 export const dynamic = "force-dynamic";
 
-/** Live updates for one guest: their photo status changes and fast-lane countdowns. */
+/** Live updates for one guest (?u=<guest link>): their photo status changes and fast-lane countdowns. */
 export async function GET(request: Request) {
-  const id = await guestIdFromCookie();
+  const eventId = await eventOfAnyLink(new URL(request.url).searchParams.get("u") ?? "");
+  if (!eventId) return new Response("Unknown link", { status: 404 });
+  const id = await guestIdFromCookie(eventId);
   return sseResponse(request, {
+    eventId,
     filter: (e) => {
       if (e.type === "gallery") return { type: "gallery" };
       if (!id) return null;

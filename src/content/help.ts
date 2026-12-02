@@ -13,7 +13,7 @@ export const HELP: HelpPage[] = [
 4. **Pick the motion** on [Motion & timing](/admin/motion). Start from a preset, then adjust.
 5. **Add a wall** on [Walls](/admin/walls). Open the wall's link on the computer that drives the display, or type its key at \`/wall\`.
 6. **Check the guest page** on [Guest page](/admin/guest), scan the QR with your phone, and send yourself a test photo.
-7. **Add helpers** on [Team](/admin/team) as moderators so they can approve photos from their phones.
+7. **Add helpers** on [Team](/admin/team) as moderators so they can approve photos from their phones. Send them the invite link: they choose their own password.
 
 The day before, let every wall run for a while with the internet on. Each wall downloads all photos so it keeps playing if the venue Wi-Fi drops.
 `,
