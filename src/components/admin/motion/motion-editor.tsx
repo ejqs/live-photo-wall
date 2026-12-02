@@ -101,6 +101,17 @@ export function MotionEditor({ initial, manifest }: { initial: MotionSettings; m
 
   const dirty = saved !== JSON.stringify({ s: sliders, e: effectId, c: custom, p: params, l: layout, f: fall });
   const editingFx = custom.find((c) => c.id === editing) ?? null;
+  // which custom effects are flowing layouts (they play on "Falling photos") and which are grid swaps
+  const flowIds = useMemo(() => new Set(custom.filter((c) => { const r = checkEffect(c.code); return r.ok && !!r.doc.layout; }).map((c) => c.id)), [custom]);
+  const fitsLayout = (id: string, l: WallLayout) => id === BUILTIN_ID || (l === "fall") === flowIds.has(id);
+  const chooseLayout = (l: WallLayout) => {
+    setLayout(l);
+    if (!fitsLayout(effectId, l)) setEffectId(BUILTIN_ID);
+  };
+  const pickEffect = (id: string) => {
+    setEffectId(id);
+    setLayout(flowIds.has(id) ? "fall" : "grid");
+  };
   const check = useMemo(() => (editingFx ? checkEffect(editingFx.code) : null), [editingFx]);
 
   // the effect the preview plays: the selected one, or the one being edited if it is valid
@@ -179,7 +190,7 @@ export function MotionEditor({ initial, manifest }: { initial: MotionSettings; m
 
   const activeDoc = active.doc;
   const fxParams = Object.entries(activeDoc.params ?? {});
-  const activeFxId = custom.some((c) => c.id === effectId) ? effectId : null;
+  const activeFxId = custom.some((c) => c.id === effectId) && fitsLayout(effectId, layout) ? effectId : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -245,8 +256,9 @@ export function MotionEditor({ initial, manifest }: { initial: MotionSettings; m
                 <CardHeader>
                   <CardTitle>Custom effects</CardTitle>
                   <CardDescription>
-                    {layout === "fall" && "These swap effects only play on the grid style. "}
-                    Effects are small JSON files in the wallmotion/1 format. They can’t run code, so a broken file can’t break a wall. Start from a template, or copy the AI instructions and ask an assistant to write one.
+                    Effects are small JSON files in the wallmotion/1 format. They can’t run code, so a broken file can’t break a wall. Start from a template, or copy the AI instructions and ask an assistant to write one. A swap effect
+                    plays on the grid. An effect with a <code>layout</code> block (like the “Rising photos” template) replaces the grid with a free flow of photos, and picking it switches the wall
+                    style to match.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="flex flex-col gap-3">
@@ -309,7 +321,7 @@ export function MotionEditor({ initial, manifest }: { initial: MotionSettings; m
                         </ul>
                       )}
                       <div className="flex flex-wrap gap-2">
-                        <Button size="sm" disabled={!check.ok || effectId === editingFx.id} onClick={() => setEffectId(editingFx.id)}>
+                        <Button size="sm" disabled={!check.ok || effectId === editingFx.id} onClick={() => pickEffect(editingFx.id)}>
                           Use this effect
                         </Button>
                         <Button
@@ -362,7 +374,7 @@ export function MotionEditor({ initial, manifest }: { initial: MotionSettings; m
                   key={o.id}
                   type="button"
                   aria-pressed={layout === o.id}
-                  onClick={() => setLayout(o.id)}
+                  onClick={() => chooseLayout(o.id)}
                   className={cn("flex flex-col items-start rounded-md border px-3 py-2 text-left text-sm hover:bg-accent", layout === o.id && "border-primary bg-accent")}
                 >
                   <strong>{o.name}</strong>
@@ -372,7 +384,6 @@ export function MotionEditor({ initial, manifest }: { initial: MotionSettings; m
             </CardContent>
           </Card>
           {layout === "grid" && (
-            <>
             <Card className="gap-4 py-4">
               <CardHeader>
                 <CardTitle>Presets</CardTitle>
@@ -406,46 +417,48 @@ export function MotionEditor({ initial, manifest }: { initial: MotionSettings; m
                 </div>
               </CardContent>
             </Card>
-            <Card className="gap-4 py-4">
-              <CardHeader>
-                <CardTitle>Effect on the walls</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <FieldGroup>
-                  <Field>
-                    <FieldLabel>Effect</FieldLabel>
-                    <Select value={effectId} onValueChange={setEffectId}>
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value={BUILTIN_ID}>Whiten and drop (built-in)</SelectItem>
-                        {custom.map((c) => (
-                          <SelectItem key={c.id} value={c.id}>
-                            {c.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </Field>
-                  {activeFxId &&
-                    fxParams.map(([name, p]) => (
-                      <SliderRow
-                        key={name}
-                        label={p.label ?? name}
-                        min={p.min}
-                        max={p.max}
-                        step={p.type === "percent" ? 0.01 : (p.max - p.min) / 200}
-                        value={active.params[name] ?? p.default}
-                        onChange={(v) => setParams((ps) => ({ ...ps, [activeFxId]: { ...(ps[activeFxId] ?? {}), [name]: v } }))}
-                        format={(v) => (p.type === "percent" ? `${Math.round(v * 100)}%` : p.type === "angle" ? `${v.toFixed(1)}°` : p.type === "duration" ? `${v.toFixed(2)} s` : v.toFixed(2))}
-                      />
-                    ))}
-                </FieldGroup>
-              </CardContent>
-            </Card>
-            </>
           )}
+          <Card className="gap-4 py-4">
+            <CardHeader>
+              <CardTitle>Effect on the walls</CardTitle>
+              <CardDescription>
+                {layout === "fall" ? "How the photos flow. Add your own on the Effect code tab with a layout block." : "How a cell swaps to the next photo. Add your own on the Effect code tab."}
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <FieldGroup>
+                <Field>
+                  <FieldLabel>Effect</FieldLabel>
+                  <Select value={fitsLayout(effectId, layout) ? effectId : BUILTIN_ID} onValueChange={setEffectId}>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={BUILTIN_ID}>{layout === "fall" ? "Falling photos (built-in)" : "Whiten and drop (built-in)"}</SelectItem>
+                      {custom.filter((c) => fitsLayout(c.id, layout)).map((c) => (
+                        <SelectItem key={c.id} value={c.id}>
+                          {c.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+                {activeFxId &&
+                  fxParams.map(([name, p]) => (
+                    <SliderRow
+                      key={name}
+                      label={p.label ?? name}
+                      min={p.min}
+                      max={p.max}
+                      step={p.type === "percent" ? 0.01 : (p.max - p.min) / 200}
+                      value={active.params[name] ?? p.default}
+                      onChange={(v) => setParams((ps) => ({ ...ps, [activeFxId]: { ...(ps[activeFxId] ?? {}), [name]: v } }))}
+                      format={(v) => (p.type === "percent" ? `${Math.round(v * 100)}%` : p.type === "angle" ? `${v.toFixed(1)}°` : p.type === "duration" ? `${v.toFixed(2)} s` : v.toFixed(2))}
+                    />
+                  ))}
+              </FieldGroup>
+            </CardContent>
+          </Card>
         </div>
       </div>
     </div>
@@ -454,7 +467,7 @@ export function MotionEditor({ initial, manifest }: { initial: MotionSettings; m
 
 const LAYOUTS = [
   { id: "grid", name: "Grid", desc: "Photos sit in a grid of cells and swap one cell at a time." },
-  { id: "fall", name: "Falling photos", desc: "No grid. Photos drift down, and new guest photos grow big for a moment." },
+  { id: "fall", name: "Falling photos", desc: "No grid. Photos drift down (or any way a custom effect says), and new guest photos grow big for a moment." },
 ] as const;
 
 /** Sliders for the falling style. */

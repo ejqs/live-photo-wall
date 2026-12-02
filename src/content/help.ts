@@ -89,6 +89,8 @@ The built-in effect is **whiten and drop**: a photo fades to white, the cell emp
 
 **Custom effects** are small JSON files in the \`wallmotion/1\` format. They describe what happens inside one cell during a swap. They can't run code, so a bad file can't break a wall: the editor checks it as you type, and a wall that gets a broken effect falls back to the built-in one.
 
+An effect can also change the whole wall instead of one cell. Add a \`layout\` block and the photos flow freely instead of sitting in a grid: down, up, left or right, at their own speeds, with your own tilt, sway, size and spacing, and with your own timing for how new guest photos grow and settle. Picking such an effect switches the wall style to **Falling photos**, whose sliders still apply wherever the effect uses them. The **Rising photos** and **Sideways drift** templates are good places to start. The same rules hold: new photos never cover the QR code, protected layers or safe zones.
+
 To write one with an AI assistant, press **Copy AI instructions** on the Effect code tab, paste it into the assistant, and describe the feel you want. Paste the result back as a new effect. If the editor shows an error, send the error message to the assistant.
 
 The full instructions are below for reference.

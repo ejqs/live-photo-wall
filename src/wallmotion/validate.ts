@@ -2,8 +2,11 @@ import { ExprError, evalExpr, referencedVars, type Ctx } from "./expr";
 import { JsonSyntaxError, parseWithLines } from "./jsonpos";
 import {
   CELL_VARS,
+  DEFAULT_FLOW_VARS,
   DEFAULT_SLIDERS,
+  DIRECTIONS,
   EASES,
+  LANE_VARS,
   FORMAT,
   LAYERS,
   LIMITS,
@@ -19,7 +22,7 @@ export type CheckResult =
   | { ok: true; doc: MotionDoc; summary: string; maxSeconds: number }
   | { ok: false; errors: Problem[] };
 
-const GLOBAL_VARS = Object.keys(DEFAULT_SLIDERS);
+const GLOBAL_VARS = [...Object.keys(DEFAULT_SLIDERS), ...Object.keys(DEFAULT_FLOW_VARS)];
 const NAME_RE = /^[A-Za-z][A-Za-z0-9_]{0,31}$/;
 const BEZIER_RE = /^cubic-bezier\(\s*-?\d*\.?\d+\s*,\s*-?\d*\.?\d+\s*,\s*-?\d*\.?\d+\s*,\s*-?\d*\.?\d+\s*\)$/;
 const COLOR_RE = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
@@ -60,8 +63,8 @@ export function checkEffect(input: string | unknown): CheckResult {
   if (!isObj(value)) return { ok: false, errors: [{ path: "", line: 1, message: "the effect must be one JSON object { … }" }] };
   const doc = value as Record<string, unknown>;
   for (const k of Object.keys(doc))
-    if (!["format", "name", "params", "timeline", "scheduler", "cover"].includes(k))
-      err(k, `unknown key "${k}". Allowed: format, name, params, timeline, scheduler, cover`);
+    if (!["format", "name", "params", "timeline", "scheduler", "cover", "layout"].includes(k))
+      err(k, `unknown key "${k}". Allowed: format, name, params, timeline, scheduler, cover, layout`);
   if (doc.format !== FORMAT) err("format", `expected "${FORMAT}"`);
   if (typeof doc.name !== "string" || !doc.name.trim()) err("name", "give the effect a name");
   else if (doc.name.length > 60) err("name", "keep the name under 60 characters");
@@ -83,7 +86,7 @@ export function checkEffect(input: string | unknown): CheckResult {
           err(path, "slider names use letters, digits and _ and start with a letter");
           continue;
         }
-        if (GLOBAL_VARS.includes(name) || (CELL_VARS as readonly string[]).includes(name)) {
+        if (GLOBAL_VARS.includes(name) || (CELL_VARS as readonly string[]).includes(name) || (LANE_VARS as readonly string[]).includes(name)) {
           err(path, `"${name}" is a built-in variable; pick another name`);
           continue;
         }
@@ -115,9 +118,9 @@ export function checkEffect(input: string | unknown): CheckResult {
       }
     }
   }
-  const known = new Set([...GLOBAL_VARS, ...CELL_VARS, ...paramNames]);
+  let known = new Set([...GLOBAL_VARS, ...CELL_VARS, ...paramNames]);
 
-  const worstVars: Record<string, number> = { ...DEFAULT_SLIDERS, ...paramMax, row: 0, col: 0, rows: 6, cols: 6, i: 0 };
+  const worstVars: Record<string, number> = { ...DEFAULT_SLIDERS, ...DEFAULT_FLOW_VARS, ...paramMax, row: 0, col: 0, rows: 6, cols: 6, i: 0, lane: 0, lanes: 6 };
   // worst case for durations: high values, slow speed
   const worst: Ctx = { vars: { ...worstVars, speed: 1 }, rng: () => 0.999, varyFactor: 1 + DEFAULT_SLIDERS.vary };
 
@@ -171,9 +174,12 @@ export function checkEffect(input: string | unknown): CheckResult {
     }
   };
 
-  // timeline
+  // timeline (a layout effect doesn't need one: the grid never plays it)
   let maxSeconds = 0;
-  if (!Array.isArray(doc.timeline) || doc.timeline.length === 0) err("timeline", "timeline must be a list with at least one step");
+  const hasLayout = doc.layout !== undefined;
+  if (hasLayout && (doc.timeline === undefined || (Array.isArray(doc.timeline) && doc.timeline.length === 0))) {
+    // nothing to check
+  } else if (!Array.isArray(doc.timeline) || doc.timeline.length === 0) err("timeline", "timeline must be a list with at least one step");
   else {
     if (doc.timeline.length > LIMITS.steps) err("timeline", `at most ${LIMITS.steps} steps`);
     let cursor = 0;
@@ -260,19 +266,87 @@ export function checkEffect(input: string | unknown): CheckResult {
     }
   }
 
+  // layout
+  if (hasLayout) {
+    known = new Set([...known, ...LANE_VARS]);
+    checkLayout(doc.layout, checkValue, err, worstVars);
+  }
+
   if (errors.length) {
     errors.sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
     return { ok: false, errors };
   }
-  const d = doc as unknown as MotionDoc;
+  const d = { ...(doc as unknown as MotionDoc) };
+  if (!Array.isArray(d.timeline)) d.timeline = [];
   const steps = d.timeline.length;
   const sliders = Object.keys(d.params ?? {}).length;
+  if (d.layout)
+    return {
+      ok: true,
+      doc: d,
+      maxSeconds,
+      summary: `layout: photos flow ${d.layout.direction ?? "down"} · ${sliders} slider${sliders === 1 ? "" : "s"}`,
+    };
   return {
     ok: true,
     doc: d,
     maxSeconds,
     summary: `${steps} step${steps === 1 ? "" : "s"} · ${sliders} slider${sliders === 1 ? "" : "s"} · up to ${maxSeconds.toFixed(1)} s · pick: ${d.scheduler?.pick ?? "oldest-half-random"}`,
   };
+}
+
+/** Allowed range of each layout value, checked at the low and high end of any randomness. */
+const LAYOUT_RANGES: Record<string, [number, number, string]> = {
+  speed: [0, 10, "speed must be between 0 and 10"],
+  tilt: [-45, 45, "tilt must be between -45 and 45 degrees"],
+  sway: [0, 0.5, "sway must be between 0 and 0.5"],
+  size: [0.3, 1.5, "size must be between 0.3 and 1.5"],
+  gap: [0, 1, "gap must be between 0 and 1"],
+};
+const NEW_PHOTO_RANGES: Record<string, [number, number, string]> = {
+  grow: [1, 6, "grow must be between 1 and 6"],
+  hold: [0.5, 60, "hold must be between 0.5 and 60 s"],
+  maxAtOnce: [1, 8, "maxAtOnce must be between 1 and 8"],
+  appear: [0, 5, "appear must be between 0 and 5 s"],
+  growTime: [0, 5, "growTime must be between 0 and 5 s"],
+  shrinkTime: [0, 5, "shrinkTime must be between 0 and 5 s"],
+  push: [0, 3, "push must be between 0 and 3"],
+};
+
+function checkLayout(
+  layout: unknown,
+  checkValue: (path: string, v: unknown, allowPercent: boolean) => boolean,
+  err: (path: string, message: string) => void,
+  vars: Record<string, number>,
+) {
+  if (!isObj(layout)) return err("layout", 'layout is an object like { "type": "flow", "direction": "down" }');
+  const l = layout as Record<string, unknown>;
+  const keys = ["type", "direction", "newPhoto", ...Object.keys(LAYOUT_RANGES)];
+  for (const k of Object.keys(l)) if (!keys.includes(k)) err(`layout.${k}`, `unknown layout key "${k}". Allowed: ${keys.join(", ")}`);
+  if (l.type !== "flow") err("layout.type", 'the only layout type is "flow"');
+  if (l.direction !== undefined && !(DIRECTIONS as readonly string[]).includes(l.direction as string))
+    err("layout.direction", `direction must be one of ${DIRECTIONS.join(", ")}`);
+  const range = (path: string, v: unknown, [lo, hi, msg]: [number, number, string]) => {
+    if (!checkValue(path, v, false)) return;
+    for (const r of [0.001, 0.999]) {
+      let n: number;
+      try {
+        n = resolveNumber(v as Value, { vars, rng: () => r, varyFactor: 1 });
+      } catch {
+        return;
+      }
+      if (n < lo || n > hi) return err(path, msg);
+    }
+  };
+  for (const [k, r] of Object.entries(LAYOUT_RANGES)) if (l[k] !== undefined) range(`layout.${k}`, l[k], r);
+  if (l.newPhoto === undefined) return;
+  if (!isObj(l.newPhoto)) return err("layout.newPhoto", "newPhoto must be an object");
+  const np = l.newPhoto as Record<string, unknown>;
+  const npKeys = [...Object.keys(NEW_PHOTO_RANGES), "ease", "caption"];
+  for (const k of Object.keys(np)) if (!npKeys.includes(k)) err(`layout.newPhoto.${k}`, `unknown newPhoto key "${k}". Allowed: ${npKeys.join(", ")}`);
+  for (const [k, r] of Object.entries(NEW_PHOTO_RANGES)) if (np[k] !== undefined) range(`layout.newPhoto.${k}`, np[k], r);
+  if (np.ease !== undefined && (typeof np.ease !== "string" || !isEase(np.ease))) err("layout.newPhoto.ease", `unknown ease. Use ${EASES.join(", ")}`);
+  if (np.caption !== undefined && typeof np.caption !== "boolean") err("layout.newPhoto.caption", "caption is true or false");
 }
 
 export function paramDefaults(doc: MotionDoc): Record<string, number> {

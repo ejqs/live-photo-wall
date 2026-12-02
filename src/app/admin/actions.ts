@@ -367,7 +367,13 @@ export async function saveMotion(input: Omit<MotionSettings, "version">) {
       if (effectId !== "builtin" && !custom.some((c) => c.id === effectId)) throw new HttpError(400, "Pick an effect that exists.");
       const params = z.record(z.string(), z.record(z.string(), z.number())).parse(input.params);
       const cur = await getSetting(me.eventId, "motion");
-      const layout = z.enum(["grid", "fall"]).parse(input.layout ?? "grid");
+      let layout = z.enum(["grid", "fall"]).parse(input.layout ?? "grid");
+      // an effect with a `layout` block is a flowing wall, so it always plays on the "Falling photos" style
+      const chosen = custom.find((c) => c.id === effectId);
+      if (chosen) {
+        const r = checkEffect(chosen.code);
+        if (r.ok && r.doc.layout) layout = "fall";
+      }
       const fall = Fall.parse(input.fall ?? DEFAULT_FALL);
       const next: MotionSettings = { layout, fall, preset: String(input.preset).slice(0, 40), sliders, effectId, custom, params, version: cur.version + 1 };
       await setSetting(me.eventId, "motion", next);
