@@ -109,7 +109,31 @@ export type DesignSettings = { draft: Design; published: Design; publishedVersio
 
 export type CustomEffect = { id: string; name: string; code: string };
 
+/** How the wall lays out photos: a grid of cells that swap, or loose columns of photos falling slowly. */
+export type WallLayout = "grid" | "fall";
+
+/** The falling layout: photos drift down in loose columns, and a new guest photo grows big for a moment. */
+export type FallSettings = {
+  /** fall speed multiplier (1 = a photo's height every few seconds) */
+  speed: number;
+  /** how big a new guest photo grows, in photo widths */
+  grow: number;
+  /** seconds a new guest photo stays big */
+  hold: number;
+  /** most new guest photos big at the same time */
+  maxAtOnce: number;
+  /** most tilt of a falling photo, in degrees */
+  tilt: number;
+  /** show the guest's name and caption on the big photo */
+  caption: boolean;
+};
+
+export const DEFAULT_FALL: FallSettings = { speed: 1, grow: 3, hold: 6, maxAtOnce: 3, tilt: 3, caption: true };
+
 export type MotionSettings = {
+  /** missing on events saved before the falling layout existed: grid */
+  layout: WallLayout;
+  fall: FallSettings;
   preset: string;
   sliders: MotionSliders;
   effectId: string; // "builtin" or a custom effect id
@@ -235,7 +259,7 @@ export const DEFAULTS: SettingsMap = {
     headerAssetId: null,
   },
   design: { draft: DEFAULT_DESIGN, published: DEFAULT_DESIGN, publishedVersion: 1, publishedAt: null },
-  motion: { preset: "Default", sliders: DEFAULT_SLIDERS, effectId: "builtin", custom: [], params: {}, version: 1 },
+  motion: { layout: "grid", fall: DEFAULT_FALL, preset: "Default", sliders: DEFAULT_SLIDERS, effectId: "builtin", custom: [], params: {}, version: 1 },
   playlist: { order: "filename", fastLaneHold: 10, fastLaneLead: 3 },
   landing: {
     published: false,

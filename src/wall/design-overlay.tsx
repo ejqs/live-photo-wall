@@ -102,6 +102,7 @@ export function DesignOverlay({
                 key={layer.id}
                 onPointerDown={down}
                 data-lpw-cover={layer.protect ? "" : undefined}
+                data-lpw-text=""
                 className="absolute whitespace-pre-line"
                 style={{
                   ...common,
@@ -136,6 +137,7 @@ export function DesignOverlay({
                 draggable={false}
                 onPointerDown={down}
                 data-lpw-cover={layer.protect ? "" : undefined}
+                data-lpw-text=""
                 className="absolute"
                 style={{ ...common, left: `${layer.x}%`, top: `${layer.y}%`, width: `${layer.w}cqw`, transform: "translate(-50%, -50%)", opacity: layer.opacity }}
               />
@@ -181,6 +183,7 @@ function QrCard({
     <div
       onPointerDown={onPointerDown}
       data-lpw-cover=""
+      data-lpw-qr=""
       className="absolute flex flex-col items-center"
       style={{
         ...style,
@@ -260,6 +263,7 @@ function QrCell({
   return (
     <div
       onPointerDown={onPointerDown}
+      data-lpw-qr=""
       className="absolute"
       style={{
         ...style,

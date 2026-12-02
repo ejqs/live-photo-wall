@@ -4,11 +4,12 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "rea
 import { WHITEN_AND_DROP, checkEffect, type MotionDoc } from "@/wallmotion";
 import { DesignOverlay, FontFaces } from "./design-overlay";
 import { ENGINE_CSS, WallEngine, type Reservation } from "./engine";
-import { COVER_SELECTOR, SAFE_SELECTOR, coveredCells, qrCells } from "./qr-cell";
-import { imgUrl, type WallManifest } from "./types";
+import { FALL_CSS, FallEngine, type Box } from "./fall-engine";
+import { COVER_SELECTOR, QR_SELECTOR, SAFE_SELECTOR, TEXT_SELECTOR, coveredCells, qrCells } from "./qr-cell";
+import { imgUrl, type EngineView, type WallManifest, type WallPhoto } from "./types";
 
 export type PlayerHandle = {
-  engine: () => WallEngine | null;
+  engine: () => EngineView | null;
   reserve: (photoId: string, lead: number, hold: number) => Reservation | null;
   /** advance the virtual clock (render mode) */
   advance: (seconds: number) => void;
@@ -37,7 +38,52 @@ export function resolveEffect(manifest: WallManifest): { doc: MotionDoc; params:
   return { doc: WHITEN_AND_DROP, params: {}, warning: `Effect "${manifest.motion.effectName}" could not play; using the built-in effect.` };
 }
 
-export const WallPlayer = forwardRef<PlayerHandle, PlayerProps>(function WallPlayer(
+/** The wall: a grid of swapping cells, or loose columns of falling photos (Motion page, "Wall style"). */
+export const WallPlayer = forwardRef<PlayerHandle, PlayerProps>(function WallPlayer(props, ref) {
+  return props.manifest.motion.layout === "fall" ? <FallPlayer ref={ref} {...props} /> : <GridPlayer ref={ref} {...props} />;
+});
+
+/**
+ * Download and decode photos in the background, a few at a time. Only fully decoded photos are
+ * handed to the engine, so nothing ever pops in half loaded. Returns a cancel function.
+ */
+function loadPhotos(
+  photos: WallPhoto[],
+  state: { ready: Set<string>; loading: Set<string> },
+  concurrency: number,
+  onReady: (id: string, readyCount: number) => void,
+  onFailed: (id: string) => void,
+) {
+  const queue = photos.filter((p) => !state.ready.has(p.id) && !state.loading.has(p.id));
+  let cancelled = false;
+  const next = async (): Promise<void> => {
+    const p = queue.shift();
+    if (!p || cancelled) return;
+    state.loading.add(p.id);
+    for (let attempt = 0; attempt < 4 && !cancelled; attempt++) {
+      try {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = imgUrl("view", p.hash);
+        await img.decode();
+        state.ready.add(p.id);
+        onReady(p.id, state.ready.size);
+        break;
+      } catch {
+        if (attempt === 3) onFailed(p.id);
+        else await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
+      }
+    }
+    state.loading.delete(p.id);
+    return next();
+  };
+  void Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, () => next()));
+  return () => {
+    cancelled = true;
+  };
+}
+
+const GridPlayer = forwardRef<PlayerHandle, PlayerProps>(function GridPlayer(
   { manifest, mode = "live", hideQr, seed, effectOverride, onReady, onShown, onWarning, onFailed, concurrency = 6 },
   ref,
 ) {
@@ -134,36 +180,17 @@ export const WallPlayer = forwardRef<PlayerHandle, PlayerProps>(function WallPla
     const engine = engineRef.current;
     if (!engine) return;
     engine.setPhotos(manifest.photos, manifest.playlist.order, now());
-    const queue = manifest.photos.filter((p) => !readyRef.current.has(p.id) && !loading.current.has(p.id));
-    let cancelled = false;
     const total = manifest.photos.length;
-    const next = async (): Promise<void> => {
-      const p = queue.shift();
-      if (!p || cancelled) return;
-      loading.current.add(p.id);
-      for (let attempt = 0; attempt < 4 && !cancelled; attempt++) {
-        try {
-          const img = new Image();
-          img.decoding = "async";
-          img.src = imgUrl("view", p.hash);
-          await img.decode();
-          readyRef.current.add(p.id);
-          engineRef.current?.markReady(p.id, now());
-          cbs.current.onReady?.(p.id, total, readyRef.current.size);
-          break;
-        } catch {
-          if (attempt === 3) cbs.current.onFailed?.(p.id);
-          else await new Promise((r) => setTimeout(r, 1000 * 2 ** attempt));
-        }
-      }
-      loading.current.delete(p.id);
-      return next();
-    };
-    const workers = Array.from({ length: Math.min(concurrency, queue.length) }, () => next());
-    void Promise.all(workers);
-    return () => {
-      cancelled = true;
-    };
+    return loadPhotos(
+      manifest.photos,
+      { ready: readyRef.current, loading: loading.current },
+      concurrency,
+      (id, n) => {
+        engineRef.current?.markReady(id, now());
+        cbs.current.onReady?.(id, total, n);
+      },
+      (id) => cbs.current.onFailed?.(id),
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manifest.photos, manifest.playlist.order]);
 
@@ -182,6 +209,118 @@ export const WallPlayer = forwardRef<PlayerHandle, PlayerProps>(function WallPla
       <style dangerouslySetInnerHTML={{ __html: ENGINE_CSS }} />
       <FontFaces fonts={manifest.fonts} />
       <div ref={gridRef} className="absolute inset-0" style={{ isolation: "isolate" }} />
+      <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} grid={manifest.wall} />
+    </div>
+  );
+});
+
+/** Rectangles of the elements matching `selector`, in px relative to `root`. */
+function boxes(root: HTMLElement, selector: string): Box[] {
+  const r = root.getBoundingClientRect();
+  return [...root.querySelectorAll<HTMLElement>(selector)].map((e) => {
+    const b = e.getBoundingClientRect();
+    return { x: b.left - r.left, y: b.top - r.top, w: b.width, h: b.height };
+  });
+}
+
+/** The falling wall: no grid, photos drift down and new guest photos grow big for a moment. */
+const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
+  { manifest, mode = "live", hideQr, seed, onReady, onShown, onFailed, onWarning, concurrency = 6 },
+  ref,
+) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const engineRef = useRef<FallEngine | null>(null);
+  const clock = useRef(0);
+  const loading = useRef(new Set<string>());
+  const readyRef = useRef(new Set<string>());
+  const cbs = useRef({ onReady, onShown, onFailed, onWarning });
+  cbs.current = { onReady, onShown, onFailed, onWarning };
+  const now = () => (mode === "render" ? clock.current : performance.now() / 1000);
+
+  useEffect(() => {
+    const engine = new FallEngine(stageRef.current!, { mode, seed, onShown: (id) => cbs.current.onShown?.(id) });
+    engineRef.current = engine;
+    // custom swap effects only apply to the grid, so there is nothing to warn about here
+    cbs.current.onWarning?.(null);
+    let raf = 0;
+    if (mode === "live") {
+      const loop = () => {
+        engine.tick(performance.now() / 1000);
+        raf = requestAnimationFrame(loop);
+      };
+      raf = requestAnimationFrame(loop);
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      engine.destroy();
+      engineRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.setFall(manifest.motion.fall);
+  }, [manifest.motion.fall]);
+
+  useEffect(() => {
+    engineRef.current?.setLook(manifest.design.gap, manifest.design.radius);
+  }, [manifest.design.gap, manifest.design.radius]);
+
+  useEffect(() => {
+    engineRef.current?.setGrid(manifest.wall.cols);
+  }, [manifest.wall.cols]);
+
+  // the QR card and protected layers push falling photos aside; safe zones keep new photos out
+  const qrHidden = !!hideQr || !manifest.wall.showQr;
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    const measure = () => {
+      engineRef.current?.setObstacles(boxes(root, `${COVER_SELECTOR}, ${QR_SELECTOR}`));
+      engineRef.current?.setSafe(boxes(root, SAFE_SELECTOR));
+      engineRef.current?.setAvoid(boxes(root, TEXT_SELECTOR));
+    };
+    const ro = new ResizeObserver(measure);
+    ro.observe(root);
+    root.querySelectorAll(`${COVER_SELECTOR}, ${QR_SELECTOR}, ${SAFE_SELECTOR}, ${TEXT_SELECTOR}`).forEach((e) => ro.observe(e));
+    measure();
+    return () => ro.disconnect();
+  }, [manifest.design, manifest.wall.cols, manifest.wall.rows, qrHidden]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setPhotos(manifest.photos, manifest.playlist.order);
+    const total = manifest.photos.length;
+    return loadPhotos(
+      manifest.photos,
+      { ready: readyRef.current, loading: loading.current },
+      concurrency,
+      (id, n) => {
+        engineRef.current?.markReady(id);
+        cbs.current.onReady?.(id, total, n);
+      },
+      (id) => cbs.current.onFailed?.(id),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [manifest.photos, manifest.playlist.order]);
+
+  useImperativeHandle(ref, () => ({
+    engine: () => engineRef.current,
+    reserve: (id, lead, hold) => engineRef.current?.reserve(id, lead, hold, now()) ?? null,
+    advance: (s) => {
+      clock.current += s;
+      engineRef.current?.tick(clock.current);
+    },
+    readyCount: () => readyRef.current.size,
+  }));
+
+  return (
+    <div ref={rootRef} className="relative size-full overflow-hidden select-none" style={{ background: manifest.design.background, containerType: "size" }}>
+      <style dangerouslySetInnerHTML={{ __html: FALL_CSS }} />
+      <FontFaces fonts={manifest.fonts} />
+      <div ref={stageRef} className="absolute inset-0" style={{ isolation: "isolate" }} />
       <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} grid={manifest.wall} />
     </div>
   );

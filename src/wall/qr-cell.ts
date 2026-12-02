@@ -49,3 +49,9 @@ export const COVER_SELECTOR = "[data-lpw-cover]";
 
 /** Safe-zone rectangles: a guest photo never makes its first appearance in the cells they touch. */
 export const SAFE_SELECTOR = "[data-lpw-safe]";
+
+/** Every QR card on the wall, in a cell or floating (the falling layout keeps photos out from under all of them). */
+export const QR_SELECTOR = "[data-lpw-qr]";
+
+/** Text and image layers: a new photo in the falling layout grows somewhere else, so it never sits behind words or logos. */
+export const TEXT_SELECTOR = "[data-lpw-text]";

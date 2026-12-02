@@ -1,4 +1,4 @@
-import type { Design, PlaylistSettings } from "@/lib/settings-types";
+import type { Design, FallSettings, PlaylistSettings, WallLayout } from "@/lib/settings-types";
 import type { MotionSliders } from "@/wallmotion/types";
 
 export type WallPhoto = {
@@ -30,6 +30,9 @@ export type WallManifest = {
     effect: string;
     effectName: string;
     params: Record<string, number>;
+    /** missing in manifests saved before the falling layout: grid */
+    layout?: WallLayout;
+    fall?: FallSettings;
   };
   playlist: PlaylistSettings;
   qrUrl: string;
@@ -41,3 +44,16 @@ export type WallManifest = {
 
 export const imgUrl = (kind: "view" | "thumb" | "orig", hash: string) =>
   `/img/${kind}/${hash}.${kind === "orig" ? "jpg" : "webp"}`;
+
+/** What the wall page and the stats window read from either engine (grid or falling). */
+export type EngineView = {
+  swaps: number;
+  isReady: (id: string) => boolean;
+  activity: () => { changing: number; limit: number; cells: number; priority: number; every: number; maxChanging: number };
+  upNext: (n: number) => string[];
+  cellIds: () => (string | null)[];
+  blockedCells: () => number[];
+  rosterOnlyCells: () => number[];
+  safeCells: () => number[];
+  grid: () => { cols: number; rows: number };
+};
