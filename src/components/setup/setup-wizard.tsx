@@ -6,15 +6,19 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createWall } from "@/app/admin/actions";
-import { finishSetup, setupGuests, setupEvent } from "@/app/setup/actions";
+import { finishSetup, setupEvent, setupGuests, setupLook, setupRules, type SetupRules } from "@/app/setup/actions";
 import { SwitchRow } from "@/components/admin/controls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSeparator, FieldSet, FieldTitle } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { DESIGN_PRESETS, type DesignPreset } from "@/lib/design-presets";
 import { cn } from "@/lib/utils";
+import { DesignOverlay } from "@/wall/design-overlay";
 
 type Props = {
   firstName: string;
@@ -23,11 +27,51 @@ type Props = {
   guestLink: string;
   event: { name: string; endsAt: string | null };
   tagline: string;
-  guest: { headline: string; intro: string; review: boolean; captionRequired: boolean };
+  guest: { headline: string; intro: string };
+  rules: SetupRules;
+  grid: { cols: number; rows: number };
   walls: { id: string; name: string; key: string }[];
 };
 
-const STEPS = ["Welcome", "Your event", "Guests", "The big screen", "Next steps"] as const;
+const STEPS = ["Welcome", "Your event", "The look", "Guest page", "Photo rules", "The big screen", "Next steps"] as const;
+
+const KEEP_DAYS = [7, 30, 90, 365];
+
+/** Stand-in photos for the look previews: soft generic tiles, so the design is what stands out. */
+const TILES = ["#94a3b8", "#a8a29e", "#cbd5e1", "#d6d3d1", "#7dd3fc", "#fda4af", "#fcd34d", "#86efac", "#c4b5fd", "#e7e5e4"];
+
+/** A small 16:9 picture of a preset on the wall, with placeholder tiles for photos. */
+function LookPreview({ preset, title, tagline, grid, qrUrl }: { preset: DesignPreset; title: string; tagline: string; grid: { cols: number; rows: number }; qrUrl: string }) {
+  const d = preset.build(title || "Your event", tagline);
+  return (
+    <div className="relative aspect-video w-full overflow-hidden rounded-md" style={{ background: d.background, containerType: "size" }}>
+      <div
+        className="absolute inset-0 grid"
+        style={{ gap: `${d.gap}cqh`, padding: `${d.gap}cqh`, gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))` }}
+      >
+        {Array.from({ length: grid.cols * grid.rows }, (_, i) => (
+          <span key={i} style={{ background: TILES[(i * 7) % TILES.length], borderRadius: `${d.radius}cqh`, opacity: 0.85 }} />
+        ))}
+      </div>
+      <DesignOverlay design={d} fonts={[]} assets={{}} qrUrl={qrUrl} grid={grid} />
+    </div>
+  );
+}
+
+/** A radio choice laid out as a card with a title and a plain-language explanation. */
+function Choice({ id, value, title, hint }: { id: string; value: string; title: string; hint: string }) {
+  return (
+    <FieldLabel htmlFor={id}>
+      <Field orientation="horizontal">
+        <RadioGroupItem value={value} id={id} />
+        <FieldContent>
+          <FieldTitle>{title}</FieldTitle>
+          <FieldDescription>{hint}</FieldDescription>
+        </FieldContent>
+      </Field>
+    </FieldLabel>
+  );
+}
 
 /** ISO -> value for <input type="datetime-local"> in the browser's time zone */
 function toLocal(iso: string | null) {
@@ -42,6 +86,9 @@ export function SetupWizard(props: Props) {
   const [pending, start] = useTransition();
   const [info, setInfo] = useState({ name: props.event.name, tagline: props.tagline, endsAt: toLocal(props.event.endsAt) });
   const [guest, setGuest] = useState(props.guest);
+  const [rules, setRules] = useState(props.rules);
+  const [look, setLook] = useState(DESIGN_PRESETS[0].id);
+  const keepDays = KEEP_DAYS.includes(rules.retentionDays) ? KEEP_DAYS : [...KEEP_DAYS, rules.retentionDays].sort((a, b) => a - b);
   const [wallName, setWallName] = useState("Main screen");
   const [walls, setWalls] = useState(props.walls);
   const host = props.appUrl.replace(/^https?:\/\//, "");
@@ -57,7 +104,7 @@ export function SetupWizard(props: Props) {
     });
 
   return (
-    <div className="flex w-full max-w-xl flex-col gap-5">
+    <div className={cn("flex w-full flex-col gap-5", step === 2 ? "max-w-3xl" : "max-w-xl")}>
       <ol aria-label="Setup steps" className="flex items-center gap-1.5">
         {STEPS.map((label, i) => (
           <li key={label} className="flex flex-1 flex-col gap-1.5">
@@ -137,7 +184,7 @@ export function SetupWizard(props: Props) {
                 <Field>
                   <FieldLabel htmlFor="s-end">When does it end? (optional)</FieldLabel>
                   <Input id="s-end" type="datetime-local" value={info.endsAt} onChange={(e) => setInfo({ ...info, endsAt: e.target.value })} />
-                  <FieldDescription>After this, your public page shows a thank-you, and guest photos are deleted 30 days later. You can change both in Event settings.</FieldDescription>
+                  <FieldDescription>After this, your public page shows a thank-you. You&apos;ll choose how long to keep guest photos in a moment.</FieldDescription>
                 </Field>
               </FieldGroup>
             </CardContent>
@@ -155,6 +202,55 @@ export function SetupWizard(props: Props) {
       )}
 
       {step === 2 && (
+        <Card>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              start(async () => {
+                const r = await setupLook(look);
+                if (!r.ok) return void toast.error(r.error);
+                next();
+              });
+            }}
+          >
+            <CardHeader>
+              <CardTitle className="text-xl">Pick a look for the wall</CardTitle>
+              <CardDescription>
+                Start from one of these. You can change colors, fonts and layout, or add your logo, any time on the Design page.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="mt-4">
+              <RadioGroup value={look} onValueChange={setLook} className="grid gap-3 sm:grid-cols-2" aria-label="Wall look">
+                {DESIGN_PRESETS.map((p) => (
+                  <FieldLabel key={p.id} htmlFor={`look-${p.id}`} className="cursor-pointer">
+                    <Field className="gap-2">
+                      <LookPreview preset={p} title={info.name} tagline={info.tagline} grid={props.grid} qrUrl={props.guestLink} />
+                      <div className="flex items-start gap-2">
+                        <RadioGroupItem value={p.id} id={`look-${p.id}`} className="mt-0.5" />
+                        <FieldContent>
+                          <FieldTitle>{p.name}</FieldTitle>
+                          <FieldDescription>{p.desc}</FieldDescription>
+                        </FieldContent>
+                      </div>
+                    </Field>
+                  </FieldLabel>
+                ))}
+              </RadioGroup>
+            </CardContent>
+            <CardFooter className="mt-6 justify-between gap-2">
+              <Button type="button" variant="ghost" onClick={back}>
+                Back
+              </Button>
+              <Button type="submit" disabled={pending}>
+                {pending && <Spinner data-icon="inline-start" />}
+                Use this look
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
+      )}
+
+      {step === 3 && (
         <Card>
           <form
             onSubmit={(e) => {
@@ -180,13 +276,6 @@ export function SetupWizard(props: Props) {
                   <FieldLabel htmlFor="s-intro">A line under it</FieldLabel>
                   <Textarea id="s-intro" maxLength={400} rows={3} value={guest.intro} onChange={(e) => setGuest({ ...guest, intro: e.target.value })} />
                 </Field>
-                <SwitchRow
-                  label="Review photos before they go up"
-                  hint={guest.review ? "New photos wait for you (or a helper) on the Photos page." : "Photos go straight on the wall. You can still take any of them down."}
-                  checked={guest.review}
-                  onChange={(v) => setGuest({ ...guest, review: v })}
-                />
-                <SwitchRow label="Ask for a caption" checked={guest.captionRequired} onChange={(v) => setGuest({ ...guest, captionRequired: v })} />
               </FieldGroup>
             </CardContent>
             <CardFooter className="mt-6 justify-between gap-2">
@@ -209,7 +298,167 @@ export function SetupWizard(props: Props) {
         </Card>
       )}
 
-      {step === 3 && (
+      {step === 4 && (
+        <Card>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              start(async () => {
+                const r = await setupRules(rules);
+                if (!r.ok) return void toast.error(r.error);
+                next();
+              });
+            }}
+          >
+            <CardHeader>
+              <CardTitle className="text-xl">Photo rules</CardTitle>
+              <CardDescription>The settings most hosts care about. We picked safe defaults, so only change what you want to.</CardDescription>
+            </CardHeader>
+            <CardContent className="mt-4">
+              <FieldGroup>
+                <FieldSet>
+                  <FieldLegend>When a guest shares a photo</FieldLegend>
+                  <RadioGroup value={rules.review ? "review" : "auto"} onValueChange={(v) => setRules({ ...rules, review: v === "review" })}>
+                    <Choice
+                      id="r-review"
+                      value="review"
+                      title="I'll check it first"
+                      hint="New photos wait on the Photos page until you or a helper approves them. Safest if you don't know every guest."
+                    />
+                    <Choice
+                      id="r-auto"
+                      value="auto"
+                      title="Put it straight on the wall"
+                      hint="Auto-approve: photos appear within seconds, no one has to watch. You can still take any photo down."
+                    />
+                  </RadioGroup>
+                </FieldSet>
+
+                <FieldSeparator />
+
+                <FieldSet>
+                  <FieldLegend>What guests can do</FieldLegend>
+                  <FieldGroup>
+                    <SwitchRow
+                      label="Take a photo with the camera"
+                      hint="Opens the phone camera right from the guest page."
+                      checked={rules.camera}
+                      disabled={rules.camera && !rules.library}
+                      onChange={(v) => setRules({ ...rules, camera: v })}
+                    />
+                    <SwitchRow
+                      label="Pick photos from their gallery"
+                      hint="Lets guests share photos they took earlier. At least one of these two stays on."
+                      checked={rules.library}
+                      disabled={rules.library && !rules.camera}
+                      onChange={(v) => setRules({ ...rules, library: v })}
+                    />
+                    <SwitchRow
+                      label="Ask for a caption"
+                      hint="Guests must write a short message with each photo. It shows with their name in the guest gallery."
+                      checked={rules.captionRequired}
+                      onChange={(v) => setRules({ ...rules, captionRequired: v })}
+                    />
+                    <Field orientation="horizontal">
+                      <FieldContent>
+                        <FieldLabel htmlFor="r-per">Photos per guest</FieldLabel>
+                        <FieldDescription>The most each phone can share, so one guest can&apos;t fill the wall.</FieldDescription>
+                      </FieldContent>
+                      <Input
+                        id="r-per"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={100}
+                        required
+                        className="w-20"
+                        value={rules.perGuest}
+                        onChange={(e) => setRules({ ...rules, perGuest: Number(e.target.value) })}
+                      />
+                    </Field>
+                    <SwitchRow
+                      label="Show a countdown"
+                      hint="When an approved photo is about to appear on the main screen, the guest sees a countdown so they can look up."
+                      checked={rules.countdown}
+                      onChange={(v) => setRules({ ...rules, countdown: v })}
+                    />
+                    <SwitchRow
+                      label="Let guests browse everyone's photos"
+                      hint="Adds a link to a gallery of all approved photos, so people can find and save their favorites."
+                      checked={rules.gallery}
+                      onChange={(v) => setRules({ ...rules, gallery: v })}
+                    />
+                  </FieldGroup>
+                </FieldSet>
+
+                <FieldSeparator />
+
+                <FieldSet>
+                  <FieldLegend>Which photos the wall shows first</FieldLegend>
+                  <RadioGroup value={rules.order} onValueChange={(v) => setRules({ ...rules, order: v as SetupRules["order"] })}>
+                    <Choice
+                      id="r-guests"
+                      value="guests-first"
+                      title="Newest guest photos first"
+                      hint="Fresh photos jump the queue, so guests see theirs quickly. Your own photos fill the gaps."
+                    />
+                    <Choice
+                      id="r-file"
+                      value="filename"
+                      title="My photos in order, then guests"
+                      hint="Plays the photos you upload by file name (2 before 10), then guest photos oldest to newest. Good for a story."
+                    />
+                    <Choice id="r-random" value="random" title="Shuffle everything" hint="A random mix, so the wall never feels repetitive." />
+                  </RadioGroup>
+                </FieldSet>
+
+                <FieldSeparator />
+
+                <FieldSet>
+                  <FieldLegend>After the event</FieldLegend>
+                  <FieldGroup>
+                    <Field orientation="horizontal">
+                      <FieldContent>
+                        <FieldLabel htmlFor="r-keep">Keep guest photos for</FieldLabel>
+                        <FieldDescription>Counted from the end of the event. Download what you want before then; after that they&apos;re deleted for good.</FieldDescription>
+                      </FieldContent>
+                      <Select value={String(rules.retentionDays)} onValueChange={(v) => setRules({ ...rules, retentionDays: Number(v) })}>
+                        <SelectTrigger id="r-keep" className="w-32">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {keepDays.map((d) => (
+                            <SelectItem key={d} value={String(d)}>
+                              {d === 365 ? "1 year" : `${d} days`}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </Field>
+                    <SwitchRow
+                      label="Public event page"
+                      hint="A page about your event that anyone with the link can open. Leave it off until you've set it up on the Landing page screen."
+                      checked={rules.publicPage}
+                      onChange={(v) => setRules({ ...rules, publicPage: v })}
+                    />
+                  </FieldGroup>
+                </FieldSet>
+              </FieldGroup>
+            </CardContent>
+            <CardFooter className="mt-6 justify-between gap-2">
+              <Button type="button" variant="ghost" onClick={back}>
+                Back
+              </Button>
+              <Button type="submit" disabled={pending}>
+                {pending && <Spinner data-icon="inline-start" />}
+                Continue
+              </Button>
+            </CardFooter>
+          </form>
+        </Card>
+      )}
+
+      {step === 5 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-xl">The big screen</CardTitle>
@@ -273,7 +522,7 @@ export function SetupWizard(props: Props) {
         </Card>
       )}
 
-      {step === 4 && (
+      {step === 6 && (
         <Card>
           <CardHeader>
             <CardTitle className="text-xl">You&apos;re set up</CardTitle>
