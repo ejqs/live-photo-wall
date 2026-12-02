@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownIcon, ArrowUpIcon, EyeIcon, EyeOffIcon, ImageIcon, QrCodeIcon, SquareIcon, Trash2Icon, TypeIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, BlendIcon, EyeIcon, EyeOffIcon, ImageIcon, QrCodeIcon, ShieldIcon, SquareIcon, Trash2Icon, TypeIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useTransition, type PointerEvent as ReactPointerEvent } from "react";
 import { toast } from "sonner";
 import { deleteAsset, publishDesign, saveDesignDraft } from "@/app/admin/actions";
@@ -18,7 +18,7 @@ import type { AssetItem } from "@/lib/admin-data";
 import { SYSTEM_FONTS, type Design, type DesignLayer } from "@/lib/settings-types";
 import { cn } from "@/lib/utils";
 import { DesignOverlay, FontFaces } from "@/wall/design-overlay";
-import { COVER_SELECTOR, coveredCells, qrCells } from "@/wall/qr-cell";
+import { COVER_SELECTOR, SAFE_SELECTOR, coveredCells, qrCells } from "@/wall/qr-cell";
 import type { WallFont } from "@/wall/types";
 import { ago } from "@/lib/time";
 
@@ -65,6 +65,8 @@ export function DesignEditor({
   const gridEl = useRef<HTMLDivElement>(null);
   // cells under a floating QR card: the wall only plays roster photos there (same rule as the wall)
   const [rosterCells, setRosterCells] = useState<number[]>([]);
+  // cells in a safe zone: a guest photo never makes its first appearance there (same rule as the wall)
+  const [safeCells, setSafeCells] = useState<number[]>([]);
   const first = useRef(true);
 
   const fonts: WallFont[] = useMemo(() => assets.filter((a) => a.kind === "font").map((a) => ({ id: a.id, family: fontFamily(a.id), url: a.url })), [assets]);
@@ -122,26 +124,47 @@ export function DesignEditor({
           ? { ...base, type, name: "Overlay", assetId: images[0]?.id ?? null, x: 50, y: 50, w: 30, opacity: 1 }
           : type === "qr"
             ? { ...base, type, name: "Guest QR", x: 90, y: 80, size: 22, cell: true, style: "rounded", logoAssetId: null, inverse: false, label: "Add your photo", cardColor: "#ffffff", textColor: "#09090b" }
-            : { ...base, type, name: "Dim", amount: 0.4, mode: "even" };
-    setDesign((d) => ({ ...d, layers: type === "dim" ? [l, ...d.layers] : [...d.layers, l] }));
+            : type === "zone"
+              ? { ...base, type, name: "Safe zone", x: 50, y: 50, w: 30, h: 30 }
+              : type === "gradient"
+                ? { ...base, type, name: "Gradient", kind: "linear", angle: 0, from: "#000000", fromOpacity: 0.8, to: "#000000", toOpacity: 0, start: 0, end: 60 }
+                : { ...base, type, name: "Dim", amount: 0.4, mode: "even" };
+    // fades go under the text and QR, like the dim
+    const under = type === "dim" || type === "gradient";
+    setDesign((d) => {
+      if (!under) return { ...d, layers: [...d.layers, l] };
+      const i = d.layers.findIndex((x) => x.type !== "dim" && x.type !== "gradient");
+      const at = i < 0 ? d.layers.length : i;
+      return { ...d, layers: [...d.layers.slice(0, at), l, ...d.layers.slice(at)] };
+    });
     setSelected(id);
   };
 
   // drag layers on the canvas
-  const drag = useRef<{ id: string; sx: number; sy: number; x: number; y: number; w: number; h: number } | null>(null);
+  // `resize` holds a safe zone's opposite corner while its bottom-right handle is dragged
+  const drag = useRef<{ id: string; sx: number; sy: number; x: number; y: number; w: number; h: number; resize?: { left: number; top: number } } | null>(null);
   const onLayerPointerDown = (e: ReactPointerEvent<HTMLElement>, l: DesignLayer) => {
-    if (l.type === "dim") return;
+    if (l.type === "dim" || l.type === "gradient") return;
     e.preventDefault();
     e.stopPropagation();
     setSelected(l.id);
     const r = canvas.current!.getBoundingClientRect();
-    drag.current = { id: l.id, sx: e.clientX, sy: e.clientY, x: l.x, y: l.y, w: r.width, h: r.height };
+    const resize = l.type === "zone" && (e.target as HTMLElement).closest("[data-lpw-resize]") ? { left: l.x - l.w / 2, top: l.y - l.h / 2 } : undefined;
+    drag.current = { id: l.id, sx: e.clientX, sy: e.clientY, x: l.x, y: l.y, w: r.width, h: r.height, resize };
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
   };
   useEffect(() => {
     const onMove = (e: PointerEvent) => {
       const d = drag.current;
       if (!d) return;
+      const r1 = (v: number) => Math.round(v * 10) / 10;
+      if (d.resize) {
+        const { left, top } = d.resize;
+        const right = Math.min(100, Math.max(left + 1, ((e.clientX - canvas.current!.getBoundingClientRect().left) / d.w) * 100));
+        const bottom = Math.min(100, Math.max(top + 1, ((e.clientY - canvas.current!.getBoundingClientRect().top) / d.h) * 100));
+        patch(d.id, { x: r1((left + right) / 2), y: r1((top + bottom) / 2), w: r1(right - left), h: r1(bottom - top) });
+        return;
+      }
       let x = d.x + ((e.clientX - d.sx) / d.w) * 100;
       let y = d.y + ((e.clientY - d.sy) / d.h) * 100;
       // snap to center lines
@@ -165,12 +188,16 @@ export function DesignEditor({
     if (!root || !g) return;
     const measure = () => {
       const cards = [...root.querySelectorAll<HTMLElement>(COVER_SELECTOR)].map((e) => e.getBoundingClientRect());
-      const next = coveredCells([...g.children].map((c) => c.getBoundingClientRect()), cards);
+      const rects = [...g.children].map((c) => c.getBoundingClientRect());
+      const next = coveredCells(rects, cards);
       setRosterCells((prev) => (prev.join() === next.join() ? prev : next));
+      const zones = [...root.querySelectorAll<HTMLElement>(SAFE_SELECTOR)].map((e) => e.getBoundingClientRect());
+      const safe = coveredCells(rects, zones);
+      setSafeCells((prev) => (prev.join() === safe.join() ? prev : safe));
     };
     const ro = new ResizeObserver(measure);
     ro.observe(root);
-    root.querySelectorAll(COVER_SELECTOR).forEach((e) => ro.observe(e));
+    root.querySelectorAll(`${COVER_SELECTOR}, ${SAFE_SELECTOR}`).forEach((e) => ro.observe(e));
     measure();
     return () => ro.disconnect();
   }, [design, grid.cols, grid.rows, ratio]);
@@ -178,7 +205,7 @@ export function DesignEditor({
   // keyboard nudge
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!layer || layer.type === "dim") return;
+      if (!layer || layer.type === "dim" || layer.type === "gradient") return;
       const t = e.target as HTMLElement;
       if (t.closest("input, textarea, [role=slider], [role=combobox]")) return;
       const step = e.shiftKey ? 2 : 0.2;
@@ -270,7 +297,7 @@ export function DesignEditor({
               })}
             </div>
             <DesignOverlay design={design} fonts={fonts} assets={assetMap} qrUrl={qrUrl} grid={grid} selectedId={selected} onLayerPointerDown={onLayerPointerDown} />
-            {(rosterCells.length > 0 || qrTaken.size > 0) && (
+            {(rosterCells.length > 0 || qrTaken.size > 0 || safeCells.length > 0) && (
               <div
                 className="pointer-events-none absolute inset-0 z-20 grid"
                 style={{
@@ -289,6 +316,8 @@ export function DesignEditor({
                     <div key={i} className="relative">
                       <span className="absolute top-1 left-1 rounded bg-sky-400 px-1 text-[10px] leading-4 font-semibold text-sky-950">No photos</span>
                     </div>
+                  ) : safeCells.includes(i) ? (
+                    <div key={i} className="bg-rose-400/20" style={{ borderRadius: `${design.radius}cqh` }} />
                   ) : (
                     <div key={i} />
                   ),
@@ -299,6 +328,11 @@ export function DesignEditor({
           <p className="text-center text-xs text-muted-foreground">
             The photos are frozen here so you can place things. Drag to move, arrow keys to nudge (Shift for bigger steps). Positions are relative, so the design fits any wall size.
           </p>
+          {safeCells.length > 0 && (
+            <p className="text-center text-xs text-rose-600">
+              Tinted cells touch a safe zone. A new guest photo never makes its first appearance there; it can rotate in later. Safe zones don&apos;t show on the wall.
+            </p>
+          )}
           {rosterCells.length > 0 && (
             <p className="text-center text-xs text-amber-600">
               Cells marked Roster only are partly under the QR card or a protected layer. The wall only plays roster photos there, so a guest photo is never hidden behind it.
@@ -322,6 +356,12 @@ export function DesignEditor({
                 </Button>
                 <Button size="icon-sm" variant="ghost" title="Add dim" onClick={() => add("dim")}>
                   <SquareIcon />
+                </Button>
+                <Button size="icon-sm" variant="ghost" title="Add gradient overlay" onClick={() => add("gradient")}>
+                  <BlendIcon />
+                </Button>
+                <Button size="icon-sm" variant="ghost" title="Add safe zone" onClick={() => add("zone")}>
+                  <ShieldIcon />
                 </Button>
               </div>
             </CardHeader>
@@ -424,6 +464,8 @@ export function DesignEditor({
   );
 }
 
+const LAYER_TITLES: Record<DesignLayer["type"], string> = { text: "Text", image: "Image", qr: "QR card", dim: "Dim", zone: "Safe zone", gradient: "Gradient overlay" };
+
 function LayerProps({
   layer,
   patch,
@@ -441,7 +483,7 @@ function LayerProps({
   return (
     <Card className="gap-4 py-4">
       <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="capitalize">{layer.type === "dim" ? "Dim" : layer.type === "qr" ? "QR card" : layer.type}</CardTitle>
+        <CardTitle>{LAYER_TITLES[layer.type]}</CardTitle>
         <Button size="sm" variant="ghost" onClick={onRemove}>
           <Trash2Icon data-icon="inline-start" />
           Remove
@@ -572,6 +614,46 @@ function LayerProps({
               <SwitchRow label="Light code on dark" checked={layer.inverse} onChange={(inverse) => patch({ inverse })} hint="Some phones read inverted codes slower. Test it before the event." />
             </>
           )}
+          {layer.type === "zone" && (
+            <>
+              <p className="text-xs text-muted-foreground">
+                A new guest photo never makes its first appearance in the cells this touches, so guests see it land somewhere clear. It can rotate into the zone later. The zone is invisible on the wall. Drag it to move, or drag its corner to resize.
+              </p>
+              <SliderRow label="Width" min={1} max={100} step={0.5} value={layer.w} onChange={(w) => patch({ w })} format={pct} hint="Percent of the wall's width." />
+              <SliderRow label="Height" min={1} max={100} step={0.5} value={layer.h} onChange={(h) => patch({ h })} format={pct} hint="Percent of the wall's height." />
+            </>
+          )}
+          {layer.type === "gradient" && (
+            <>
+              <Field>
+                <FieldLabel>Shape</FieldLabel>
+                <ToggleGroup type="single" variant="outline" size="sm" value={layer.kind} onValueChange={(v) => v && patch({ kind: v as "linear" | "radial" })}>
+                  <ToggleGroupItem value="linear">Linear</ToggleGroupItem>
+                  <ToggleGroupItem value="radial">From the center</ToggleGroupItem>
+                </ToggleGroup>
+              </Field>
+              {layer.kind === "linear" && (
+                <>
+                  <Field>
+                    <FieldLabel>Starts from</FieldLabel>
+                    <ToggleGroup type="single" variant="outline" size="sm" value={String(layer.angle)} onValueChange={(v) => v && patch({ angle: Number(v) })}>
+                      <ToggleGroupItem value="0">Bottom</ToggleGroupItem>
+                      <ToggleGroupItem value="180">Top</ToggleGroupItem>
+                      <ToggleGroupItem value="90">Left</ToggleGroupItem>
+                      <ToggleGroupItem value="270">Right</ToggleGroupItem>
+                    </ToggleGroup>
+                  </Field>
+                  <SliderRow label="Angle" min={0} max={360} step={1} value={layer.angle} onChange={(angle) => patch({ angle })} format={(v) => `${Math.round(v)}°`} />
+                </>
+              )}
+              <ColorRow label={layer.kind === "radial" ? "Center color" : "Start color"} value={layer.from} onChange={(from) => isHex(from) && patch({ from })} />
+              <SliderRow label="Start opacity" min={0} max={1} step={0.01} value={layer.fromOpacity} onChange={(fromOpacity) => patch({ fromOpacity })} format={(v) => `${Math.round(v * 100)}%`} />
+              <ColorRow label={layer.kind === "radial" ? "Edge color" : "End color"} value={layer.to} onChange={(to) => isHex(to) && patch({ to })} />
+              <SliderRow label="End opacity" min={0} max={1} step={0.01} value={layer.toOpacity} onChange={(toOpacity) => patch({ toOpacity })} format={(v) => `${Math.round(v * 100)}%`} />
+              <SliderRow label="Fade starts" min={0} max={100} step={1} value={layer.start} onChange={(start) => patch({ start })} format={(v) => `${Math.round(v)}%`} />
+              <SliderRow label="Fade ends" min={0} max={100} step={1} value={layer.end} onChange={(end) => patch({ end })} format={(v) => `${Math.round(v)}%`} hint="How far across the wall the fade reaches. Use opacity 0 at the end for a soft edge." />
+            </>
+          )}
           {layer.type === "dim" && (
             <>
               <SliderRow label="Amount" min={0} max={0.95} step={0.01} value={layer.amount} onChange={(amount) => patch({ amount })} format={(v) => `${Math.round(v * 100)}%`} />
@@ -586,7 +668,7 @@ function LayerProps({
               </Field>
             </>
           )}
-          {layer.type !== "dim" && (
+          {layer.type !== "dim" && layer.type !== "gradient" && (
             <div className="grid grid-cols-2 gap-3">
               <Field>
                 <FieldLabel htmlFor="layer-x">X %</FieldLabel>

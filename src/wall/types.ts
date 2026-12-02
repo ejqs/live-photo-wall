@@ -11,6 +11,8 @@ export type WallPhoto = {
   h: number;
   /** ms epoch when approved (newer guest photos jump the queue once) */
   at: number;
+  /** already shown on a wall at least once (its first appearance stays out of safe zones) */
+  shown?: boolean;
 };
 
 export type WallFont = { id: string; family: string; url: string };
