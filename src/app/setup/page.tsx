@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
 export default async function SetupPage() {
   const me = await requirePage("owner");
   const [s, walls, link, ev, page] = await Promise.all([
-    getSettings(me.eventId, ["event", "guest", "design"]),
+    getSettings(me.eventId, ["event", "guest", "design", "playlist", "landing", "motion"]),
     wallList(me.eventId),
     guestLinkUrl(me.eventId),
     eventById(me.eventId),
@@ -30,7 +30,20 @@ export default async function SetupPage() {
         guestLink={link}
         event={{ name: s.event.name === "Your Event" ? ev?.name ?? "" : s.event.name, endsAt: s.event.endsAt }}
         tagline={subtitle?.type === "text" && subtitle.text !== "your tagline goes here" ? subtitle.text : ""}
-        guest={{ headline: s.guest.headline, intro: s.guest.intro, review: !s.guest.autoApprove, captionRequired: s.guest.captionRequired }}
+        guest={{ headline: s.guest.headline, intro: s.guest.intro }}
+        grid={{ cols: s.motion.sliders.cols, rows: s.motion.sliders.rows }}
+        rules={{
+          review: !s.guest.autoApprove,
+          captionRequired: s.guest.captionRequired,
+          perGuest: s.guest.perGuest,
+          camera: s.guest.camera,
+          library: s.guest.library,
+          countdown: s.guest.countdown,
+          gallery: s.guest.gallery,
+          order: s.playlist.order,
+          retentionDays: s.event.retentionDays,
+          publicPage: s.landing.published,
+        }}
         walls={walls.map((w) => ({ id: w.id, name: w.name, key: w.key }))}
       />
     </main>
