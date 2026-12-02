@@ -1,4 +1,4 @@
--- Party spaces ("events"). Everything that used to be global now belongs to one event.
+-- Events. Everything that used to be global now belongs to one event.
 -- Existing data moves into a first event, so walls, guest links and QR codes keep working.
 CREATE TABLE "events" (
 	"id" text PRIMARY KEY NOT NULL,

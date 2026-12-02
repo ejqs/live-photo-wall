@@ -19,7 +19,7 @@ export function GettingStarted({ items }: { items: ChecklistItem[] }) {
       <CardHeader>
         <CardTitle>Getting started</CardTitle>
         <CardDescription>
-          {done} of {items.length} done. Work through these before the party.
+          {done} of {items.length} done. Work through these before the event.
         </CardDescription>
         <CardAction>
           <Button size="icon-sm" variant="ghost" aria-label="Hide getting started" disabled={pending} onClick={() => start(async () => void (await hideChecklist()))}>

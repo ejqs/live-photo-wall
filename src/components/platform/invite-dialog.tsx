@@ -8,7 +8,7 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
-export type ShownInvite = { url: string; expiresAt: number; who: string; party: string };
+export type ShownInvite = { url: string; expiresAt: number; who: string; event: string };
 
 function CopyButton({ text, label }: { text: string; label: string }) {
   const [done, setDone] = useState(false);
@@ -33,7 +33,7 @@ function CopyButton({ text, label }: { text: string; label: string }) {
 export function InviteDialog({ invite, onClose }: { invite: ShownInvite | null; onClose: () => void }) {
   const expires = invite ? new Date(invite.expiresAt).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) : "";
   const message = invite
-    ? `Hi ${invite.who.split(" ")[0]}! Here's your link to set up the photo wall for ${invite.party}. Open it to choose a password, then a short setup walks you through the rest:\n\n${invite.url}\n\nThe link works once and expires ${expires}.`
+    ? `Hi ${invite.who.split(" ")[0]}! Here's your link to set up the photo wall for ${invite.event}. Open it to choose a password, then a short setup walks you through the rest:\n\n${invite.url}\n\nThe link works once and expires ${expires}.`
     : "";
   return (
     <Dialog open={!!invite} onOpenChange={(o) => !o && onClose()}>

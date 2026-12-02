@@ -7,7 +7,7 @@ import { events, guestLinks, guests } from "@/db/schema";
 import { appUrl } from "./env";
 import { getSetting } from "./settings";
 
-/** One guest cookie per event, so the same phone can be a guest at two parties. */
+/** One guest cookie per event, so the same phone can be a guest at two events. */
 function cookieName(eventId: string) {
   return `lpw_guest_${eventId.replace(/-/g, "").slice(0, 12)}`;
 }

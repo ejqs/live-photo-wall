@@ -24,7 +24,7 @@ async function run<T>(fn: (me: Scoped) => Promise<T>): Promise<Result<T>> {
   }
 }
 
-/** Put the party's name and tagline on the wall's title layers (draft and published). */
+/** Put the event's name and tagline on the wall's title layers (draft and published). */
 function retitle(d: Design, title: string, tagline: string): Design {
   return {
     ...d,
@@ -37,12 +37,12 @@ function retitle(d: Design, title: string, tagline: string): Design {
   };
 }
 
-/** Step 1: the party's name, tagline and end time. */
-export async function setupParty(input: { name: string; tagline: string; endsAt: string | null }) {
+/** Step 1: the event's name, tagline and end time. */
+export async function setupEvent(input: { name: string; tagline: string; endsAt: string | null }) {
   return run(async (me) => {
     const v = z
       .object({
-        name: z.string().trim().min(1, "Give your party a name.").max(80),
+        name: z.string().trim().min(1, "Give your event a name.").max(80),
         tagline: z.string().trim().max(120),
         endsAt: z.string().datetime({ offset: true }).nullable(),
       })

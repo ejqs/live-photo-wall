@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   const me = await requirePage("moderator");
   const [s, pending] = await Promise.all([getSettings(me.eventId, ["event", "onboarding"]), pendingCount(me.eventId)]);
-  // a new host goes through setup first (a platform admin opening someone's party doesn't)
+  // a new host goes through setup first (a platform admin opening someone's event doesn't)
   if (me.role === "owner" && !me.actingAs && !s.onboarding.completedAt) redirect("/setup");
   return (
     <div className="flex min-h-dvh flex-col bg-muted/40 print:bg-white">

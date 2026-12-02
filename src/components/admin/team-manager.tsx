@@ -119,7 +119,7 @@ export function TeamManager({ members, meId, eventName }: { members: Member[]; m
                         return;
                       }
                       toast.success(`Added ${form.name}`);
-                      if (r.data) setInvite({ ...r.data, who: form.name, party: eventName });
+                      if (r.data) setInvite({ ...r.data, who: form.name, event: eventName });
                       setOpen(false);
                       setForm({ name: "", email: "", password: randomPassword(), role: "moderator" });
                     })
@@ -186,7 +186,7 @@ export function TeamManager({ members, meId, eventName }: { members: Member[]; m
                             start(async () => {
                               const r = await teamInviteLink(m.id);
                               if (!r.ok || !r.data) return void toast.error(r.ok ? "Try again." : r.error);
-                              setInvite({ ...r.data, who: m.name, party: eventName });
+                              setInvite({ ...r.data, who: m.name, event: eventName });
                             })
                           }
                         >

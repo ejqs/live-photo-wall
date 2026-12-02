@@ -35,19 +35,19 @@ const Host = z.object({
 
 async function eventOrThrow(id: string) {
   const ev = await db.query.events.findFirst({ where: eq(events.id, z.string().uuid().parse(id)) });
-  if (!ev) throw new HttpError(404, "That party is gone.");
+  if (!ev) throw new HttpError(404, "That event is gone.");
   return ev;
 }
 
 /**
- * Provision a party: a new, empty event plus an owner account for its host. The host gets an
+ * Provision an event: a new, empty event plus an owner account for its host. The host gets an
  * invite link (shown once) to choose their password; on first sign-in they go through onboarding.
  */
-export async function createParty(input: { name: string; slug: string; hostName: string; hostEmail: string }) {
+export async function provisionEvent(input: { name: string; slug: string; hostName: string; hostEmail: string }) {
   return run(async (me): Promise<{ eventId: string; slug: string; invite: InviteLink }> => {
     const v = z
       .object({
-        name: z.string().trim().min(1, "Give the party a name.").max(80),
+        name: z.string().trim().min(1, "Give the event a name.").max(80),
         slug: z
           .string()
           .trim()
@@ -58,7 +58,7 @@ export async function createParty(input: { name: string; slug: string; hostName:
       .parse(input);
     const host = Host.parse({ name: input.hostName, email: input.hostEmail });
     const existing = await db.query.user.findFirst({ where: eq(user.email, host.email.trim().toLowerCase()), columns: { id: true } });
-    if (existing) throw new HttpError(409, "Someone already uses that email. Each person can be on one party.");
+    if (existing) throw new HttpError(409, "Someone already uses that email. Each person can be on one event.");
     const ev = await createEvent({ name: v.name, slug: v.slug || null, by: me.email });
     try {
       const u = await createAccount({ name: host.name, email: host.email, role: "owner", eventId: ev.id });
@@ -71,7 +71,7 @@ export async function createParty(input: { name: string; slug: string; hostName:
   });
 }
 
-/** Add another owner to a party (for example a co-host). */
+/** Add another owner to an event (for example a co-host). */
 export async function addHost(eventId: string, input: { name: string; email: string }) {
   return run(async (me) => {
     const ev = await eventOrThrow(eventId);
@@ -81,17 +81,17 @@ export async function addHost(eventId: string, input: { name: string; email: str
   });
 }
 
-/** A fresh invite link for someone on a party: also how a host who forgot their password gets back in. */
+/** A fresh invite link for someone on an event: also how a host who forgot their password gets back in. */
 export async function hostInviteLink(userId: string) {
   return run(async (me) => {
     const u = await db.query.user.findFirst({ where: eq(user.id, z.string().max(60).parse(userId)) });
-    if (!u?.eventId) throw new HttpError(404, "That person isn't on a party.");
+    if (!u?.eventId) throw new HttpError(404, "That person isn't on an event.");
     return createInvite(u.id, me.email);
   });
 }
 
-/** Switch a party off (hosts can't sign in, walls and guest links stop) or back on. Nothing is deleted. */
-export async function setPartyEnabled(eventId: string, enabled: boolean) {
+/** Switch an event off (hosts can't sign in, walls and guest links stop) or back on. Nothing is deleted. */
+export async function setEventEnabled(eventId: string, enabled: boolean) {
   return run(async () => {
     const ev = await eventOrThrow(eventId);
     await db
@@ -101,7 +101,7 @@ export async function setPartyEnabled(eventId: string, enabled: boolean) {
   });
 }
 
-export async function renameParty(eventId: string, input: { name: string; slug: string }) {
+export async function renameEvent(eventId: string, input: { name: string; slug: string }) {
   return run(async () => {
     const ev = await eventOrThrow(eventId);
     const v = z
@@ -119,16 +119,16 @@ export async function renameParty(eventId: string, input: { name: string; slug: 
 }
 
 /**
- * Delete a party and everything in it (photos, walls, settings, exports, its team's accounts).
- * The caller must type the party's address to confirm. Files are removed from the bucket
- * afterwards, except photo files another party also uses.
+ * Delete an event and everything in it (photos, walls, settings, exports, its team's accounts).
+ * The caller must type the event's address to confirm. Files are removed from the bucket
+ * afterwards, except photo files another event also uses.
  */
-export async function deleteParty(eventId: string, confirmSlug: string) {
+export async function deleteEvent(eventId: string, confirmSlug: string) {
   return run(async (me) => {
     const ev = await eventOrThrow(eventId);
-    if (confirmSlug.trim().toLowerCase() !== ev.slug) throw new HttpError(400, "Type the party's address to confirm.");
+    if (confirmSlug.trim().toLowerCase() !== ev.slug) throw new HttpError(400, "Type the event's address to confirm.");
     const mine = await db.query.user.findFirst({ where: eq(user.id, me.id), columns: { eventId: true } });
-    if (mine?.eventId === ev.id) throw new HttpError(400, "You can't delete your own party.");
+    if (mine?.eventId === ev.id) throw new HttpError(400, "You can't delete your own event.");
     const [hashes, assetRows, exportRows] = await Promise.all([
       db.selectDistinct({ hash: photos.hash }).from(photos).where(eq(photos.eventId, ev.id)),
       db.select({ key: assets.key }).from(assets).where(eq(assets.eventId, ev.id)),
@@ -153,12 +153,12 @@ async function removeFiles(hashes: string[], otherKeys: string[]) {
       if (!used) await Promise.allSettled([s.delete(keys.orig(hash)), s.delete(keys.view(hash)), s.delete(keys.thumb(hash))]);
     }
   } catch (e) {
-    console.error("delete party files", e);
+    console.error("delete event files", e);
   }
 }
 
-/** Open a party's admin as its owner (support). Clear it to go back to your own party. */
-export async function openParty(eventId: string | null) {
+/** Open an event's admin as its owner (support). Clear it to go back to your own event. */
+export async function openEvent(eventId: string | null) {
   return run(async (me) => {
     const jar = await cookies();
     if (!eventId || eventId === me.eventId) {

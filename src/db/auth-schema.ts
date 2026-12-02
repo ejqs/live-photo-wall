@@ -13,7 +13,7 @@ export const user = pgTable("user", {
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
   role: text("role").default("moderator").notNull(),
-  /** The event (party space) this person works on. Null only for a platform admin without their own event. */
+  /** The event (one party, wedding, etc.) this person works on. Null only for a platform admin without their own event. */
   eventId: text("event_id"),
   /** Can create and manage events on /platform. */
   platformAdmin: boolean("platform_admin").default(false).notNull(),

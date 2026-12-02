@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { addHost, createParty, deleteParty, hostInviteLink, openParty, renameParty, setPartyEnabled } from "@/app/platform/actions";
+import { addHost, provisionEvent, deleteEvent, hostInviteLink, openEvent, renameEvent, setEventEnabled } from "@/app/platform/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,7 +25,7 @@ import { authClient } from "@/lib/auth-client";
 import type { Role } from "@/lib/auth";
 import { InviteDialog, type ShownInvite } from "./invite-dialog";
 
-export type Party = {
+export type EventSummary = {
   id: string;
   name: string;
   slug: string;
@@ -61,24 +61,24 @@ function ago(t: number) {
   return new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: { name: string; actingAs: string | null }; appUrl: string }) {
+export function EventsManager({ events, me, appUrl }: { events: EventSummary[]; me: { name: string; actingAs: string | null }; appUrl: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [invite, setInvite] = useState<ShownInvite | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ name: "", slug: "", hostName: "", hostEmail: "" });
   const [slugTouched, setSlugTouched] = useState(false);
-  const [hostFor, setHostFor] = useState<Party | null>(null);
+  const [hostFor, setHostFor] = useState<EventSummary | null>(null);
   const [hostForm, setHostForm] = useState({ name: "", email: "" });
-  const [editing, setEditing] = useState<Party | null>(null);
+  const [editing, setEditing] = useState<EventSummary | null>(null);
   const [editForm, setEditForm] = useState({ name: "", slug: "" });
-  const [deleting, setDeleting] = useState<Party | null>(null);
+  const [deleting, setDeleting] = useState<EventSummary | null>(null);
   const [confirmText, setConfirmText] = useState("");
   const host = appUrl.replace(/^https?:\/\//, "");
 
-  const open = (p: Party) =>
+  const open = (p: EventSummary) =>
     start(async () => {
-      const r = await openParty(p.mine ? null : p.id);
+      const r = await openEvent(p.mine ? null : p.id);
       if (!r.ok) return void toast.error(r.error);
       router.push("/admin");
       router.refresh();
@@ -89,9 +89,9 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
           <p className="text-sm text-muted-foreground">Live Photo Wall · platform admin</p>
-          <h1 className="text-2xl font-bold tracking-tight">Parties</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Events</h1>
           <p className="text-sm text-muted-foreground">
-            Each party gets its own photos, walls, guest link, settings and team. Hosts only ever see their own party.
+            Each event gets its own photos, walls, guest link, settings and team. Hosts only ever see their own event.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -109,26 +109,26 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
           </Button>
           <Button onClick={() => setCreating(true)}>
             <PlusIcon data-icon="inline-start" />
-            New party
+            New event
           </Button>
         </div>
       </header>
 
-      {parties.length === 0 && (
+      {events.length === 0 && (
         <Empty className="border">
           <EmptyHeader>
-            <EmptyTitle>No parties yet</EmptyTitle>
+            <EmptyTitle>No events yet</EmptyTitle>
             <EmptyDescription>Create one and send its host the invite link.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       )}
 
-      {parties.map((p) => (
+      {events.map((p) => (
         <Card key={p.id} className={p.disabled ? "opacity-70" : undefined}>
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2">
               {p.name}
-              {p.mine && <Badge variant="secondary">Your party</Badge>}
+              {p.mine && <Badge variant="secondary">Your event</Badge>}
               {p.home && <Badge variant="outline">Home page</Badge>}
               {me.actingAs === p.id && <Badge>Open in admin</Badge>}
               {p.disabled ? <Badge variant="destructive">Off</Badge> : !p.setUp && <Badge variant="outline">Not set up yet</Badge>}
@@ -171,7 +171,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
                   <DropdownMenuItem
                     onSelect={() =>
                       start(async () => {
-                        const r = await setPartyEnabled(p.id, p.disabled);
+                        const r = await setEventEnabled(p.id, p.disabled);
                         if (!r.ok) toast.error(r.error);
                         else toast.success(p.disabled ? `${p.name} is on again` : `${p.name} is off. Its walls and guest link stop working.`);
                       })
@@ -187,7 +187,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
                         setDeleting(p);
                       }}
                     >
-                      Delete party…
+                      Delete event…
                     </DropdownMenuItem>
                   )}
                 </DropdownMenuContent>
@@ -214,7 +214,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
               </div>
             </dl>
             <div className="flex flex-col divide-y rounded-md border">
-              {p.team.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nobody on this party yet. Add a host.</p>}
+              {p.team.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nobody on this event yet. Add a host.</p>}
               {p.team.map((u) => (
                 <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
                   <div className="flex min-w-0 flex-col">
@@ -231,7 +231,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
                       start(async () => {
                         const r = await hostInviteLink(u.id);
                         if (!r.ok || !r.data) return void toast.error(r.ok ? "Try again." : r.error);
-                        setInvite({ ...r.data, who: u.name, party: p.name });
+                        setInvite({ ...r.data, who: u.name, event: p.name });
                       })
                     }
                   >
@@ -244,11 +244,11 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
         </Card>
       ))}
 
-      {/* new party */}
+      {/* new event */}
       <Dialog open={creating} onOpenChange={setCreating}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>New party</DialogTitle>
+            <DialogTitle>New event</DialogTitle>
             <DialogDescription>
               Creates an empty photo wall and an account for its host. You get an invite link to send them; they choose a password and a short setup walks them through the rest.
             </DialogDescription>
@@ -257,10 +257,10 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
             onSubmit={(e) => {
               e.preventDefault();
               start(async () => {
-                const r = await createParty(form);
+                const r = await provisionEvent(form);
                 if (!r.ok || !r.data) return void toast.error(r.ok ? "Try again." : r.error);
                 setCreating(false);
-                setInvite({ ...r.data.invite, who: form.hostName, party: form.name });
+                setInvite({ ...r.data.invite, who: form.hostName, event: form.name });
                 setForm({ name: "", slug: "", hostName: "", hostEmail: "" });
                 setSlugTouched(false);
               });
@@ -268,7 +268,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
           >
             <FieldGroup>
               <FieldSet>
-                <FieldLegend>The party</FieldLegend>
+                <FieldLegend>The event</FieldLegend>
                 <Field>
                   <FieldLabel htmlFor="p-name">Name</FieldLabel>
                   <Input
@@ -314,7 +314,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
             <DialogFooter className="mt-6">
               <Button type="submit" disabled={pending}>
                 {pending && <Spinner data-icon="inline-start" />}
-                Create party
+                Create event
               </Button>
             </DialogFooter>
           </form>
@@ -326,7 +326,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add a host to {hostFor?.name}</DialogTitle>
-            <DialogDescription>Hosts are owners: they can do everything for this party, including its team.</DialogDescription>
+            <DialogDescription>Hosts are owners: they can do everything for this event, including its team.</DialogDescription>
           </DialogHeader>
           <form
             onSubmit={(e) => {
@@ -336,7 +336,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
                 const r = await addHost(p.id, hostForm);
                 if (!r.ok || !r.data) return void toast.error(r.ok ? "Try again." : r.error);
                 setHostFor(null);
-                setInvite({ ...r.data, who: hostForm.name, party: p.name });
+                setInvite({ ...r.data, who: hostForm.name, event: p.name });
               });
             }}
           >
@@ -371,7 +371,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
               e.preventDefault();
               const p = editing!;
               start(async () => {
-                const r = await renameParty(p.id, editForm);
+                const r = await renameEvent(p.id, editForm);
                 if (!r.ok) return void toast.error(r.error);
                 setEditing(null);
               });
@@ -412,7 +412,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
           <DialogHeader>
             <DialogTitle>Delete {deleting?.name}?</DialogTitle>
             <DialogDescription>
-              This deletes every photo, wall, setting and export of this party, and its team&apos;s accounts. It can&apos;t be undone. To keep everything but stop
+              This deletes every photo, wall, setting and export of this event, and its team&apos;s accounts. It can&apos;t be undone. To keep everything but stop
               it, switch it off instead.
             </DialogDescription>
           </DialogHeader>
@@ -432,7 +432,7 @@ export function PartiesManager({ parties, me, appUrl }: { parties: Party[]; me: 
               onClick={() => {
                 const p = deleting!;
                 start(async () => {
-                  const r = await deleteParty(p.id, confirmText);
+                  const r = await deleteEvent(p.id, confirmText);
                   if (!r.ok) return void toast.error(r.error);
                   setDeleting(null);
                   toast.success(`Deleted ${p.name}`);

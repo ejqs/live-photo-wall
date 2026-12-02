@@ -2,10 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { openParty } from "@/app/platform/actions";
+import { openEvent } from "@/app/platform/actions";
 import { Button } from "@/components/ui/button";
 
-/** Shown while a platform admin has someone else's party open. */
+/** Shown while a platform admin has someone else's event open. */
 export function ActingAsBar({ eventName }: { eventName: string }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -21,13 +21,13 @@ export function ActingAsBar({ eventName }: { eventName: string }) {
         disabled={pending}
         onClick={() =>
           start(async () => {
-            await openParty(null);
+            await openEvent(null);
             router.push("/platform");
             router.refresh();
           })
         }
       >
-        Back to all parties
+        Back to all events
       </Button>
     </div>
   );

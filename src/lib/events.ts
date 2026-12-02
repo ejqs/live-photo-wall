@@ -21,7 +21,7 @@ export function slugify(name: string) {
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 40)
-      .replace(/-+$/g, "") || "party"
+      .replace(/-+$/g, "") || "event"
   );
 }
 
@@ -45,9 +45,9 @@ export async function homeEvent(): Promise<EventRow | null> {
   return (await db.query.events.findFirst({ where: isNull(events.disabledAt), orderBy: asc(events.createdAt) })) ?? null;
 }
 
-/** A free slug based on `wanted` ("party", "party-2", ...). */
+/** A free slug based on `wanted` ("event", "event-2", ...). */
 export async function freeSlug(wanted: string) {
-  const base = slugify(wanted).slice(0, 36).replace(/-+$/g, "") || "party";
+  const base = slugify(wanted).slice(0, 36).replace(/-+$/g, "") || "event";
   for (let i = 1; i < 500; i++) {
     const s = i === 1 ? base : `${base}-${i}`;
     if (!(await db.query.events.findFirst({ where: eq(events.slug, s), columns: { id: true } }))) return s;
@@ -58,7 +58,7 @@ export async function freeSlug(wanted: string) {
 /** Create a new, empty event with its own settings and guest link. */
 export async function createEvent(input: { name: string; slug?: string | null; by: string }): Promise<EventRow> {
   const name = input.name.trim().slice(0, 80);
-  if (!name) throw new HttpError(400, "Give the party a name.");
+  if (!name) throw new HttpError(400, "Give the event a name.");
   let slug: string;
   if (input.slug) {
     slug = input.slug.trim().toLowerCase();

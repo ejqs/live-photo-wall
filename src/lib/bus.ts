@@ -37,7 +37,7 @@ export function subscribe(fn: (e: BusEvent) => void): () => void {
 export function sseResponse(
   request: Request,
   opts: {
-    /** Only events of this event (party space) are forwarded. */
+    /** Only bus events of this event are forwarded. */
     eventId: string;
     filter: (e: BusEvent) => unknown | null | undefined;
     initial?: () => Promise<unknown[]> | unknown[];

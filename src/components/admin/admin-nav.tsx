@@ -69,7 +69,7 @@ export function AdminNav({ me, eventName, pending: initialPending }: { me: Me; e
       <div className="flex gap-1 md:flex-col">
         {me.platformAdmin && (
           <Link href="/platform" className="rounded-md px-2.5 py-2 text-sm hover:bg-accent">
-            All parties
+            All events
           </Link>
         )}
         <Link href="/admin/help" className={cn("rounded-md px-2.5 py-2 text-sm hover:bg-accent", active("/admin/help") && "bg-accent font-semibold")}>

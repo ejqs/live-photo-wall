@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { createWall } from "@/app/admin/actions";
-import { finishSetup, setupGuests, setupParty } from "@/app/setup/actions";
+import { finishSetup, setupGuests, setupEvent } from "@/app/setup/actions";
 import { SwitchRow } from "@/components/admin/controls";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -27,7 +27,7 @@ type Props = {
   walls: { id: string; name: string; key: string }[];
 };
 
-const STEPS = ["Welcome", "Your party", "Guests", "The big screen", "Next steps"] as const;
+const STEPS = ["Welcome", "Your event", "Guests", "The big screen", "Next steps"] as const;
 
 /** ISO -> value for <input type="datetime-local"> in the browser's time zone */
 function toLocal(iso: string | null) {
@@ -40,7 +40,7 @@ export function SetupWizard(props: Props) {
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [pending, start] = useTransition();
-  const [party, setParty] = useState({ name: props.event.name, tagline: props.tagline, endsAt: toLocal(props.event.endsAt) });
+  const [info, setInfo] = useState({ name: props.event.name, tagline: props.tagline, endsAt: toLocal(props.event.endsAt) });
   const [guest, setGuest] = useState(props.guest);
   const [wallName, setWallName] = useState("Main screen");
   const [walls, setWalls] = useState(props.walls);
@@ -114,29 +114,29 @@ export function SetupWizard(props: Props) {
             onSubmit={(e) => {
               e.preventDefault();
               start(async () => {
-                const r = await setupParty({ name: party.name, tagline: party.tagline, endsAt: party.endsAt ? new Date(party.endsAt).toISOString() : null });
+                const r = await setupEvent({ name: info.name, tagline: info.tagline, endsAt: info.endsAt ? new Date(info.endsAt).toISOString() : null });
                 if (!r.ok) return void toast.error(r.error);
                 next();
               });
             }}
           >
             <CardHeader>
-              <CardTitle className="text-xl">Your party</CardTitle>
+              <CardTitle className="text-xl">Your event</CardTitle>
               <CardDescription>The name and tagline go on the wall and on the guest page.</CardDescription>
             </CardHeader>
             <CardContent className="mt-4">
               <FieldGroup>
                 <Field>
-                  <FieldLabel htmlFor="s-name">Party name</FieldLabel>
-                  <Input id="s-name" required maxLength={80} value={party.name} onChange={(e) => setParty({ ...party, name: e.target.value })} />
+                  <FieldLabel htmlFor="s-name">Event name</FieldLabel>
+                  <Input id="s-name" required maxLength={80} value={info.name} onChange={(e) => setInfo({ ...info, name: e.target.value })} />
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="s-tag">Tagline (optional)</FieldLabel>
-                  <Input id="s-tag" maxLength={120} placeholder="Thanks for celebrating with us" value={party.tagline} onChange={(e) => setParty({ ...party, tagline: e.target.value })} />
+                  <Input id="s-tag" maxLength={120} placeholder="Thanks for celebrating with us" value={info.tagline} onChange={(e) => setInfo({ ...info, tagline: e.target.value })} />
                 </Field>
                 <Field>
                   <FieldLabel htmlFor="s-end">When does it end? (optional)</FieldLabel>
-                  <Input id="s-end" type="datetime-local" value={party.endsAt} onChange={(e) => setParty({ ...party, endsAt: e.target.value })} />
+                  <Input id="s-end" type="datetime-local" value={info.endsAt} onChange={(e) => setInfo({ ...info, endsAt: e.target.value })} />
                   <FieldDescription>After this, your public page shows a thank-you, and guest photos are deleted 30 days later. You can change both in Event settings.</FieldDescription>
                 </Field>
               </FieldGroup>
@@ -285,7 +285,7 @@ export function SetupWizard(props: Props) {
                 { icon: ImagesIcon, href: "/admin/photos", title: "Add your own photos", hint: "Photos you already have keep the wall busy before guests start sharing." },
                 { icon: PaletteIcon, href: "/admin/design", title: "Make the wall yours", hint: "Colors, fonts, your logo, and where the QR code sits." },
                 { icon: PrinterIcon, href: "/admin/qr-cards", title: "Print QR cards for the tables", hint: "So guests can share from their seat." },
-                { icon: UsersIcon, href: "/admin/team", title: "Invite helpers", hint: "Moderators can approve photos from their phone during the party." },
+                { icon: UsersIcon, href: "/admin/team", title: "Invite helpers", hint: "Moderators can approve photos from their phone during the event." },
                 { icon: QrCodeIcon, href: props.guestLink, title: "Try the guest page yourself", hint: "Upload a test photo and watch it arrive.", external: true },
               ].map((i) => (
                 <li key={i.title}>
