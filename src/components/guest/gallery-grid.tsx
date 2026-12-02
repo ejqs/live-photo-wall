@@ -8,33 +8,37 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import type { GalleryItem } from "@/lib/guest-photos";
 
 /** Everyone's approved photos, kept fresh with a cheap ETag poll nudged by live events. */
-export function GalleryGrid({ initial }: { initial: GalleryItem[] }) {
+/** `scope` picks the event: its guest link ({ u }) or its public page slug ({ e }). */
+export function GalleryGrid({ initial, scope }: { initial: GalleryItem[]; scope: { u: string } | { e: string } }) {
+  const qs = new URLSearchParams(scope).toString();
+  const guestLink = "u" in scope ? scope.u : null;
   const [items, setItems] = useState(initial);
   const [open, setOpen] = useState<number | null>(null);
   const etag = useRef<string | null>(null);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetch("/api/gallery", { headers: etag.current ? { "If-None-Match": etag.current } : {} });
+      const res = await fetch(`/api/gallery?${qs}`, { headers: etag.current ? { "If-None-Match": etag.current } : {} });
       if (res.status === 304 || !res.ok) return;
       etag.current = res.headers.get("ETag");
       setItems((await res.json()).items);
     } catch {}
-  }, []);
+  }, [qs]);
 
   useEffect(() => {
-    const es = new EventSource("/api/guest/events");
+    // live nudges come through the guest link's stream; the public page just polls
+    const es = guestLink ? new EventSource(`/api/guest/events?u=${encodeURIComponent(guestLink)}`) : null;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    es.onmessage = (m) => {
+    if (es) es.onmessage = (m) => {
       if (m.data.includes('"gallery"') && !timer) timer = setTimeout(() => { timer = null; load(); }, 1500 + Math.random() * 3000);
     };
     const poll = setInterval(load, 60_000);
     return () => {
-      es.close();
+      es?.close();
       clearInterval(poll);
       if (timer) clearTimeout(timer);
     };
-  }, [load]);
+  }, [load, guestLink]);
 
   if (!items.length)
     return (

@@ -16,6 +16,7 @@ export async function GET(request: Request) {
   const o = row.options as Mp4Options;
   const m = await buildManifest({
     id: "render",
+    eventId: row.eventId,
     name: "Video",
     key: "RENDER",
     primary: false,

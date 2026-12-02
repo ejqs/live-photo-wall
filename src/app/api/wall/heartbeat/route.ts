@@ -30,8 +30,8 @@ export async function POST(request: Request) {
   const parsed = Status.safeParse(await request.json().catch(() => null));
   if (parsed.success) {
     await db.update(walls).set({ lastSeenAt: new Date(), status: parsed.data }).where(eq(walls.id, wall.id));
-    publish({ type: "walls" });
+    publish({ eventId: wall.eventId, type: "walls" });
   }
-  const manifest = await getSetting("manifest");
+  const manifest = await getSetting(wall.eventId, "manifest");
   return Response.json({ version: manifest.version, resyncAt: wall.resyncAt?.getTime() ?? null, build: BUILD_ID });
 }

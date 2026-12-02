@@ -1,16 +1,23 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { assets, walls } from "@/db/schema";
+import { assets, events, walls } from "@/db/schema";
 import type { WallManifest } from "@/wall/types";
 import { BUILTIN_ID, WHITEN_AND_DROP, checkEffect, paramDefaults } from "@/wallmotion";
 import { guestLinkUrl } from "./guest";
 import { rotationPhotos } from "./photos";
 import { getSettings, type MotionSettings } from "./settings";
 
+/** The wall with this pairing key, if its event is switched on. The key also decides which event the wall shows. */
 export async function wallByKey(key: string) {
   if (!key || key.length > 40) return null;
-  return (await db.query.walls.findFirst({ where: eq(walls.key, key.trim().toUpperCase()) })) ?? null;
+  const [row] = await db
+    .select({ wall: walls })
+    .from(walls)
+    .innerJoin(events, eq(events.id, walls.eventId))
+    .where(and(eq(walls.key, key.trim().toUpperCase()), isNull(events.disabledAt)))
+    .limit(1);
+  return row?.wall ?? null;
 }
 
 export function assetUrl(id: string) {
@@ -34,8 +41,13 @@ export function activeEffect(motion: MotionSettings) {
 }
 
 export async function buildManifest(wall: typeof walls.$inferSelect): Promise<WallManifest> {
-  const s = await getSettings(["event", "design", "motion", "playlist", "manifest"]);
-  const [list, assetRows, qrUrl] = await Promise.all([rotationPhotos(), db.select().from(assets), guestLinkUrl()]);
+  const eventId = wall.eventId;
+  const s = await getSettings(eventId, ["event", "design", "motion", "playlist", "manifest"]);
+  const [list, assetRows, qrUrl] = await Promise.all([
+    rotationPhotos(eventId),
+    db.select().from(assets).where(eq(assets.eventId, eventId)),
+    guestLinkUrl(eventId),
+  ]);
   const effect = activeEffect(s.motion);
   return {
     version: s.manifest.version,

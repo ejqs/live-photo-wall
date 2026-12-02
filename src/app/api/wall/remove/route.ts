@@ -13,9 +13,9 @@ export async function POST(request: Request) {
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "Bad request" }, { status: 400 });
   if (parsed.data.undo) {
-    const r = await putBack(parsed.data.photoId);
+    const r = await putBack(wall.eventId, parsed.data.photoId);
     return Response.json({ ok: !!r });
   }
-  const r = await removeFromWall(parsed.data.photoId, `wall:${wall.name}`);
+  const r = await removeFromWall(wall.eventId, parsed.data.photoId, `wall:${wall.name}`);
   return Response.json({ ok: !!r });
 }

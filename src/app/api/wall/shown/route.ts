@@ -1,4 +1,4 @@
-import { inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { photos } from "@/db/schema";
@@ -20,8 +20,8 @@ export async function POST(request: Request) {
   const firstTime = await db
     .update(photos)
     .set({ firstShownAt: sql`coalesce(${photos.firstShownAt}, now())`, showCount: sql`${photos.showCount} + 1` })
-    .where(inArray(photos.id, [...counts.keys()]))
+    .where(and(eq(photos.eventId, wall.eventId), inArray(photos.id, [...counts.keys()])))
     .returning({ id: photos.id, guestId: photos.guestId, status: photos.status, showCount: photos.showCount });
-  for (const p of firstTime) if (p.guestId && p.showCount === 1) publish({ type: "guest", guestId: p.guestId, photoId: p.id, status: p.status });
+  for (const p of firstTime) if (p.guestId && p.showCount === 1) publish({ eventId: wall.eventId, type: "guest", guestId: p.guestId, photoId: p.id, status: p.status });
   return Response.json({ ok: true });
 }

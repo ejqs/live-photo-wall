@@ -11,8 +11,8 @@ import { serverNow } from "@/lib/time";
 export const metadata: Metadata = { title: "Walls" };
 
 export default async function WallsPage() {
-  await requirePage("admin");
-  const [walls, s] = await Promise.all([wallList(), getSettings(["manifest", "motion"])]);
+  const me = await requirePage("admin");
+  const [walls, s] = await Promise.all([wallList(me.eventId), getSettings(me.eventId, ["manifest", "motion"])]);
   return (
     <div className="flex flex-col gap-4">
       <LiveRefresh on={["walls", "manifest"]} />

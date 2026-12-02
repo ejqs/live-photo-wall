@@ -5,12 +5,13 @@ import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { account, assets, exportsTable, guestLinks, photos, session, user, walls } from "@/db/schema";
-import { auth, type Role } from "@/lib/auth";
+import { assets, events, exportsTable, guestLinks, photos, user, walls } from "@/db/schema";
+import type { Role } from "@/lib/auth";
 import { publish } from "@/lib/bus";
 import { newSlug } from "@/lib/guest";
+import { createInvite } from "@/lib/invites";
 import { decide, deletePhoto, putBack, removeFromWall, reopen, setCaption } from "@/lib/photos";
-import { createAccount, HttpError, requireRole, type Me } from "@/lib/session";
+import { createAccount, HttpError, requireRole, setPassword, type Scoped } from "@/lib/session";
 import {
   bumpManifest,
   getSetting,
@@ -28,7 +29,7 @@ import { checkEffect } from "@/wallmotion";
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
 
-async function run<T>(min: Role, fn: (me: Me) => Promise<T>, paths: string[] = []): Promise<Result<T>> {
+async function run<T>(min: Role, fn: (me: Scoped) => Promise<T>, paths: string[] = []): Promise<Result<T>> {
   try {
     const me = await requireRole(min);
     const data = await fn(me);
@@ -46,46 +47,53 @@ const Ids = z.array(z.string().uuid()).min(1).max(500);
 // ---------------- photos ----------------
 
 export async function approvePhotos(ids: string[]) {
-  return run("moderator", async (me) => (await decide(Ids.parse(ids), "approved", me.email)).length, ["/admin", "/admin/photos"]);
+  return run("moderator", async (me) => (await decide(me.eventId, Ids.parse(ids), "approved", me.email)).length, ["/admin", "/admin/photos"]);
 }
 
 export async function rejectPhotos(ids: string[]) {
-  return run("moderator", async (me) => (await decide(Ids.parse(ids), "rejected", me.email)).length, ["/admin", "/admin/photos"]);
+  return run("moderator", async (me) => (await decide(me.eventId, Ids.parse(ids), "rejected", me.email)).length, ["/admin", "/admin/photos"]);
 }
 
 export async function approveAllPending() {
   return run(
     "moderator",
     async (me) => {
-      const rows = await db.select({ id: photos.id }).from(photos).where(eq(photos.status, "pending")).limit(500);
-      return (await decide(rows.map((r) => r.id), "approved", me.email)).length;
+      const rows = await db
+        .select({ id: photos.id })
+        .from(photos)
+        .where(and(eq(photos.eventId, me.eventId), eq(photos.status, "pending")))
+        .limit(500);
+      return (await decide(me.eventId, rows.map((r) => r.id), "approved", me.email)).length;
     },
     ["/admin", "/admin/photos"],
   );
 }
 
 export async function undoDecision(id: string) {
-  return run("moderator", async () => void (await reopen(z.string().uuid().parse(id))), ["/admin/photos"]);
+  return run("moderator", async (me) => void (await reopen(me.eventId, z.string().uuid().parse(id))), ["/admin/photos"]);
 }
 
 export async function takeOffWall(id: string) {
-  return run("moderator", async (me) => void (await removeFromWall(z.string().uuid().parse(id), me.email)), ["/admin/photos"]);
+  return run("moderator", async (me) => void (await removeFromWall(me.eventId, z.string().uuid().parse(id), me.email)), ["/admin/photos"]);
 }
 
 export async function putBackOnWall(id: string) {
-  return run("moderator", async () => void (await putBack(z.string().uuid().parse(id))), ["/admin/photos"]);
+  return run("moderator", async (me) => void (await putBack(me.eventId, z.string().uuid().parse(id))), ["/admin/photos"]);
 }
 
 export async function editCaption(id: string, caption: string) {
-  return run("moderator", async () => void (await setCaption(z.string().uuid().parse(id), z.string().max(140).parse(caption))), ["/admin/photos"]);
+  return run("moderator", async (me) => void (await setCaption(me.eventId, z.string().uuid().parse(id), z.string().max(140).parse(caption))), ["/admin/photos"]);
 }
 
 export async function deleteRosterPhotos(ids: string[]) {
   return run(
     "admin",
-    async () => {
-      const list = await db.select().from(photos).where(and(inArray(photos.id, Ids.parse(ids)), eq(photos.source, "roster")));
-      for (const p of list) await deletePhoto(p.id);
+    async (me) => {
+      const list = await db
+        .select()
+        .from(photos)
+        .where(and(eq(photos.eventId, me.eventId), inArray(photos.id, Ids.parse(ids)), eq(photos.source, "roster")));
+      for (const p of list) await deletePhoto(me.eventId, p.id);
       return list.length;
     },
     ["/admin/photos"],
@@ -95,12 +103,12 @@ export async function deleteRosterPhotos(ids: string[]) {
 export async function setPlaylist(input: PlaylistSettings) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const v = z
         .object({ order: z.enum(["filename", "random", "guests-first"]), fastLaneHold: z.number().min(0).max(120), fastLaneLead: z.number().min(1).max(15) })
         .parse(input);
-      await setSetting("playlist", v);
-      await bumpManifest();
+      await setSetting(me.eventId, "playlist", v);
+      await bumpManifest(me.eventId);
     },
     ["/admin/photos"],
   );
@@ -111,12 +119,15 @@ export async function setPlaylist(input: PlaylistSettings) {
 export async function rotateGuestLink(graceMinutes = 30) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const grace = new Date(Date.now() + Math.max(0, Math.min(24 * 60, graceMinutes)) * 60_000);
-      await db.update(guestLinks).set({ expiresAt: grace }).where(isNull(guestLinks.expiresAt));
+      await db
+        .update(guestLinks)
+        .set({ expiresAt: grace })
+        .where(and(eq(guestLinks.eventId, me.eventId), isNull(guestLinks.expiresAt)));
       const slug = newSlug();
-      await db.insert(guestLinks).values({ slug });
-      await bumpManifest();
+      await db.insert(guestLinks).values({ slug, eventId: me.eventId });
+      await bumpManifest(me.eventId);
       return slug;
     },
     ["/admin", "/admin/guest"],
@@ -128,7 +139,7 @@ const Hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 export async function saveGuestSettings(input: GuestPageSettings) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const v = z
         .object({
           open: z.boolean(),
@@ -150,14 +161,14 @@ export async function saveGuestSettings(input: GuestPageSettings) {
         })
         .parse(input);
       if (!v.library && !v.camera) throw new HttpError(400, "Turn on at least one way to add photos.");
-      await setSetting("guest", v);
+      await setSetting(me.eventId, "guest", v);
     },
     ["/admin/guest"],
   );
 }
 
 export async function setUploadsOpen(open: boolean) {
-  return run("admin", async () => void (await updateSetting("guest", (g) => ({ ...g, open: !!open }))), ["/admin", "/admin/guest"]);
+  return run("admin", async (me) => void (await updateSetting(me.eventId, "guest", (g) => ({ ...g, open: !!open }))), ["/admin", "/admin/guest"]);
 }
 
 // ---------------- event + landing ----------------
@@ -165,7 +176,7 @@ export async function setUploadsOpen(open: boolean) {
 export async function saveEventSettings(input: EventSettings) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const v = z
         .object({
           name: z.string().trim().min(1).max(80),
@@ -174,8 +185,9 @@ export async function saveEventSettings(input: EventSettings) {
           publicUrl: z.string().trim().url().max(200).nullable().or(z.literal("").transform(() => null)),
         })
         .parse(input);
-      await setSetting("event", { ...v, publicUrl: v.publicUrl ? v.publicUrl.replace(/\/+$/, "") : null });
-      await bumpManifest();
+      await setSetting(me.eventId, "event", { ...v, publicUrl: v.publicUrl ? v.publicUrl.replace(/\/+$/, "") : null });
+      await db.update(events).set({ name: v.name }).where(eq(events.id, me.eventId));
+      await bumpManifest(me.eventId);
     },
     ["/admin", "/admin/settings"],
   );
@@ -184,7 +196,7 @@ export async function saveEventSettings(input: EventSettings) {
 export async function saveLanding(input: LandingSettings) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const v = z
         .object({
           published: z.boolean(),
@@ -195,9 +207,9 @@ export async function saveLanding(input: LandingSettings) {
           showVideo: z.boolean(),
         })
         .parse(input);
-      await setSetting("landing", v);
+      await setSetting(me.eventId, "landing", v);
     },
-    ["/admin/landing", "/"],
+    ["/admin/landing", "/", "/e/[slug]"],
   );
 }
 
@@ -290,19 +302,19 @@ const Layer = z.discriminatedUnion("type", [
 const DesignSchema = z.object({ background: Hex, gap: z.number().min(0).max(3), radius: z.number().min(0).max(30), layers: z.array(Layer).max(30) });
 
 export async function saveDesignDraft(design: Design) {
-  return run("admin", async () => {
+  return run("admin", async (me) => {
     const d = DesignSchema.parse(design) as Design;
-    await updateSetting("design", (cur) => ({ ...cur, draft: d }));
+    await updateSetting(me.eventId, "design", (cur) => ({ ...cur, draft: d }));
   });
 }
 
 export async function publishDesign(design: Design) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const d = DesignSchema.parse(design) as Design;
-      const next = await updateSetting("design", (cur) => ({ draft: d, published: d, publishedVersion: cur.publishedVersion + 1, publishedAt: new Date().toISOString() }));
-      await bumpManifest();
+      const next = await updateSetting(me.eventId, "design", (cur) => ({ draft: d, published: d, publishedVersion: cur.publishedVersion + 1, publishedAt: new Date().toISOString() }));
+      await bumpManifest(me.eventId);
       return next.publishedVersion;
     },
     ["/admin/design"],
@@ -333,7 +345,7 @@ const Sliders = z.object({
 export async function saveMotion(input: Omit<MotionSettings, "version">) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const sliders = Sliders.parse(input.sliders);
       const custom = z.array(z.object({ id: z.string().max(40), name: z.string().max(60), code: z.string().max(20000) })).max(30).parse(input.custom);
       for (const c of custom) {
@@ -344,10 +356,10 @@ export async function saveMotion(input: Omit<MotionSettings, "version">) {
       const effectId = z.string().max(40).parse(input.effectId);
       if (effectId !== "builtin" && !custom.some((c) => c.id === effectId)) throw new HttpError(400, "Pick an effect that exists.");
       const params = z.record(z.string(), z.record(z.string(), z.number())).parse(input.params);
-      const cur = await getSetting("motion");
+      const cur = await getSetting(me.eventId, "motion");
       const next: MotionSettings = { preset: String(input.preset).slice(0, 40), sliders, effectId, custom, params, version: cur.version + 1 };
-      await setSetting("motion", next);
-      await bumpManifest();
+      await setSetting(me.eventId, "motion", next);
+      await bumpManifest(me.eventId);
       return next.version;
     },
     ["/admin/motion"],
@@ -364,12 +376,12 @@ function wallKey() {
 export async function createWall(name: string) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const clean = z.string().trim().min(1).max(60).parse(name);
-      const existing = await db.select({ id: walls.id }).from(walls);
+      const existing = await db.select({ id: walls.id }).from(walls).where(eq(walls.eventId, me.eventId));
       if (existing.length >= 10) throw new HttpError(400, "That's a lot of walls. Remove one first.");
-      const [w] = await db.insert(walls).values({ name: clean, key: wallKey(), primary: existing.length === 0 }).returning();
-      publish({ type: "walls" });
+      const [w] = await db.insert(walls).values({ eventId: me.eventId, name: clean, key: wallKey(), primary: existing.length === 0 }).returning();
+      publish({ eventId: me.eventId, type: "walls" });
       return w.key;
     },
     ["/admin", "/admin/walls"],
@@ -379,7 +391,7 @@ export async function createWall(name: string) {
 export async function updateWall(id: string, input: { name?: string; cols?: number | null; rows?: number | null; showQr?: boolean; primary?: boolean }) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const v = z
         .object({
           name: z.string().trim().min(1).max(60).optional(),
@@ -390,10 +402,12 @@ export async function updateWall(id: string, input: { name?: string; cols?: numb
         })
         .parse(input);
       const wid = z.string().uuid().parse(id);
-      if (v.primary) await db.update(walls).set({ primary: false }).where(ne(walls.id, wid));
-      await db.update(walls).set(v).where(eq(walls.id, wid));
-      await bumpManifest();
-      publish({ type: "walls" });
+      const mine = and(eq(walls.eventId, me.eventId), eq(walls.id, wid));
+      if (!(await db.query.walls.findFirst({ where: mine, columns: { id: true } }))) throw new HttpError(404, "That wall is gone.");
+      if (v.primary) await db.update(walls).set({ primary: false }).where(and(eq(walls.eventId, me.eventId), ne(walls.id, wid)));
+      await db.update(walls).set(v).where(mine);
+      await bumpManifest(me.eventId);
+      publish({ eventId: me.eventId, type: "walls" });
     },
     ["/admin/walls"],
   );
@@ -402,10 +416,13 @@ export async function updateWall(id: string, input: { name?: string; cols?: numb
 export async function newWallKey(id: string) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const key = wallKey();
-      await db.update(walls).set({ key }).where(eq(walls.id, z.string().uuid().parse(id)));
-      publish({ type: "walls" });
+      await db
+        .update(walls)
+        .set({ key })
+        .where(and(eq(walls.eventId, me.eventId), eq(walls.id, z.string().uuid().parse(id))));
+      publish({ eventId: me.eventId, type: "walls" });
       return key;
     },
     ["/admin/walls"],
@@ -415,9 +432,9 @@ export async function newWallKey(id: string) {
 export async function deleteWall(id: string) {
   return run(
     "admin",
-    async () => {
-      await db.delete(walls).where(eq(walls.id, z.string().uuid().parse(id)));
-      publish({ type: "walls" });
+    async (me) => {
+      await db.delete(walls).where(and(eq(walls.eventId, me.eventId), eq(walls.id, z.string().uuid().parse(id))));
+      publish({ eventId: me.eventId, type: "walls" });
     },
     ["/admin", "/admin/walls"],
   );
@@ -426,12 +443,16 @@ export async function deleteWall(id: string) {
 export async function forceResync(id: string | null) {
   return run(
     "admin",
-    async () => {
+    async (me) => {
       const now = new Date();
-      if (id) await db.update(walls).set({ resyncAt: now }).where(eq(walls.id, z.string().uuid().parse(id)));
-      else await db.update(walls).set({ resyncAt: now });
-      await bumpManifest();
-      publish({ type: "resync", wallId: id });
+      if (id)
+        await db
+          .update(walls)
+          .set({ resyncAt: now })
+          .where(and(eq(walls.eventId, me.eventId), eq(walls.id, z.string().uuid().parse(id))));
+      else await db.update(walls).set({ resyncAt: now }).where(eq(walls.eventId, me.eventId));
+      await bumpManifest(me.eventId);
+      publish({ eventId: me.eventId, type: "resync", wallId: id });
     },
     ["/admin", "/admin/walls"],
   );
@@ -442,10 +463,13 @@ export async function forceResync(id: string | null) {
 export async function deleteAsset(id: string) {
   return run(
     "admin",
-    async () => {
-      const [a] = await db.delete(assets).where(eq(assets.id, z.string().uuid().parse(id))).returning();
+    async (me) => {
+      const [a] = await db
+        .delete(assets)
+        .where(and(eq(assets.eventId, me.eventId), eq(assets.id, z.string().uuid().parse(id))))
+        .returning();
       if (a) await storage().delete(a.key).catch(() => {});
-      await bumpManifest();
+      await bumpManifest(me.eventId);
     },
     ["/admin/design", "/admin/guest"],
   );
@@ -453,14 +477,32 @@ export async function deleteAsset(id: string) {
 
 // ---------------- team ----------------
 
-export async function addTeamMember(input: { name: string; email: string; password: string; role: Role }) {
+/** Someone on this event's team (never a person from another event). */
+async function teamMember(eventId: string, userId: string) {
+  const u = await db.query.user.findFirst({ where: and(eq(user.id, z.string().max(60).parse(userId)), eq(user.eventId, eventId)) });
+  if (!u) throw new HttpError(404, "That person isn't on this team.");
+  return u;
+}
+
+/**
+ * Add someone to this event's team. With a password they can sign in at once; without one,
+ * the answer holds an invite link they open to choose their own.
+ */
+export async function addTeamMember(input: { name: string; email: string; password?: string; role: Role }) {
   return run(
     "owner",
-    async () => {
+    async (me) => {
       const v = z
-        .object({ name: z.string().trim().min(1).max(60), email: z.email().max(200), password: z.string().min(10).max(256), role: z.enum(["admin", "moderator"]) })
+        .object({
+          name: z.string().trim().min(1).max(60),
+          email: z.email().max(200),
+          password: z.string().max(256).optional().transform((p) => (p ? p : null)),
+          role: z.enum(["admin", "moderator"]),
+        })
         .parse(input);
-      await createAccount(v);
+      if (v.password && v.password.length < 10) throw new HttpError(400, "Use a password of at least 10 characters, or leave it empty to send an invite link.");
+      const created = await createAccount({ ...v, eventId: me.eventId });
+      return v.password ? null : await createInvite(created.id, me.email);
     },
     ["/admin/team"],
   );
@@ -471,7 +513,8 @@ export async function setTeamRole(userId: string, role: Role) {
     "owner",
     async (me) => {
       if (userId === me.id) throw new HttpError(400, "You can't change your own role.");
-      await db.update(user).set({ role: z.enum(["admin", "moderator"]).parse(role) }).where(eq(user.id, userId));
+      const u = await teamMember(me.eventId, userId);
+      await db.update(user).set({ role: z.enum(["owner", "admin", "moderator"]).parse(role) }).where(eq(user.id, u.id));
     },
     ["/admin/team"],
   );
@@ -482,7 +525,10 @@ export async function removeTeamMember(userId: string) {
     "owner",
     async (me) => {
       if (userId === me.id) throw new HttpError(400, "You can't remove yourself.");
-      await db.delete(user).where(eq(user.id, userId));
+      const u = await teamMember(me.eventId, userId);
+      // a platform admin keeps their account; they just leave this team
+      if (u.platformAdmin) await db.update(user).set({ eventId: null }).where(eq(user.id, u.id));
+      else await db.delete(user).where(eq(user.id, u.id));
     },
     ["/admin/team"],
   );
@@ -491,12 +537,21 @@ export async function removeTeamMember(userId: string) {
 export async function resetTeamPassword(userId: string, password: string) {
   return run(
     "owner",
-    async () => {
-      const pw = z.string().min(10).max(256).parse(password);
-      const ctx = await auth.$context;
-      const hash = await ctx.password.hash(pw);
-      await db.update(account).set({ password: hash }).where(and(eq(account.userId, userId), eq(account.providerId, "credential")));
-      await db.delete(session).where(eq(session.userId, userId));
+    async (me) => {
+      const u = await teamMember(me.eventId, userId);
+      await setPassword(u.id, z.string().min(10).max(256).parse(password));
+    },
+    ["/admin/team"],
+  );
+}
+
+/** A fresh invite link for a team member (replaces any earlier one). */
+export async function teamInviteLink(userId: string) {
+  return run(
+    "owner",
+    async (me) => {
+      const u = await teamMember(me.eventId, userId);
+      return createInvite(u.id, me.email);
     },
     ["/admin/team"],
   );
@@ -520,10 +575,12 @@ export async function requestExport(kind: "zip" | "mp4", options: Record<string,
                 roster: z.boolean(),
               })
               .parse(options);
-      const busy = await db.query.exportsTable.findFirst({ where: and(eq(exportsTable.kind, k), inArray(exportsTable.status, ["queued", "running"])) });
+      const busy = await db.query.exportsTable.findFirst({
+        where: and(eq(exportsTable.eventId, me.eventId), eq(exportsTable.kind, k), inArray(exportsTable.status, ["queued", "running"])),
+      });
       if (busy) throw new HttpError(409, "One is already being prepared.");
-      const [row] = await db.insert(exportsTable).values({ kind: k, options: opts, requestedBy: me.email }).returning();
-      publish({ type: "exports" });
+      const [row] = await db.insert(exportsTable).values({ eventId: me.eventId, kind: k, options: opts, requestedBy: me.email }).returning();
+      publish({ eventId: me.eventId, type: "exports" });
       if (k === "zip") {
         const { runZipExport } = await import("@/lib/exports");
         void runZipExport(row.id);
@@ -537,15 +594,18 @@ export async function requestExport(kind: "zip" | "mp4", options: Record<string,
 export async function deleteExport(id: string) {
   return run(
     "admin",
-    async () => {
-      const [row] = await db.delete(exportsTable).where(eq(exportsTable.id, z.string().uuid().parse(id))).returning();
+    async (me) => {
+      const [row] = await db
+        .delete(exportsTable)
+        .where(and(eq(exportsTable.eventId, me.eventId), eq(exportsTable.id, z.string().uuid().parse(id))))
+        .returning();
       if (row?.key) await storage().delete(row.key).catch(() => {});
-      publish({ type: "exports" });
+      publish({ eventId: me.eventId, type: "exports" });
     },
     ["/admin"],
   );
 }
 
 export async function setAutoApprove(on: boolean) {
-  return run("moderator", async () => void (await updateSetting("guest", (g) => ({ ...g, autoApprove: !!on }))), ["/admin/photos", "/admin/guest"]);
+  return run("moderator", async (me) => void (await updateSetting(me.eventId, "guest", (g) => ({ ...g, autoApprove: !!on }))), ["/admin/photos", "/admin/guest"]);
 }

@@ -23,8 +23,9 @@ export async function runZipExport(id: string) {
   const row = await db.query.exportsTable.findFirst({ where: eq(exportsTable.id, id) });
   if (!row) return;
   const opts = row.options as { guests: boolean; roster: boolean; hidden: boolean };
+  const eventId = row.eventId;
   await db.update(exportsTable).set({ status: "running", progress: 0 }).where(eq(exportsTable.id, id));
-  publish({ type: "exports" });
+  publish({ eventId, type: "exports" });
   try {
     const conds = [];
     if (opts.guests) conds.push(and(eq(photos.source, "guest"), eq(photos.status, "approved"), isNull(photos.removedAt)));
@@ -34,7 +35,7 @@ export async function runZipExport(id: string) {
     const list = await db
       .select()
       .from(photos)
-      .where(and(or(...conds), isNull(photos.filesDeletedAt)))
+      .where(and(eq(photos.eventId, eventId), or(...conds), isNull(photos.filesDeletedAt)))
       .orderBy(asc(photos.source), asc(photos.sortKey), asc(photos.createdAt));
 
     const archive = new ZipArchive({ store: true });
@@ -72,11 +73,11 @@ export async function runZipExport(id: string) {
     console.error("zip export failed", e);
     await db.update(exportsTable).set({ status: "failed", error: e instanceof Error ? e.message : "failed", finishedAt: new Date() }).where(eq(exportsTable.id, id));
   }
-  publish({ type: "exports" });
+  publish({ eventId, type: "exports" });
 }
 
-export async function latestExports() {
-  const rows = await db.select().from(exportsTable).orderBy(asc(exportsTable.createdAt));
+export async function latestExports(eventId: string) {
+  const rows = await db.select().from(exportsTable).where(eq(exportsTable.eventId, eventId)).orderBy(asc(exportsTable.createdAt));
   const by: Record<"zip" | "mp4", typeof rows[number] | null> = { zip: null, mp4: null };
   for (const r of rows) by[r.kind] = r;
   return by;
