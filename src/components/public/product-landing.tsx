@@ -155,7 +155,7 @@ export function ProductLanding({ contactEmail }: { contactEmail: string | null }
 
         <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#e9e7e3] py-6 text-sm text-[#8b8a86]">
           <span>
-            © {new Date().getFullYear()} {PRODUCT_NAME}
+            © {new Date().getFullYear()} {PRODUCT_NAME} · Made by ejqs
           </span>
           <nav aria-label="Legal" className="flex gap-4">
             <Link href="/terms" className="hover:text-[#2f2e2b]">
