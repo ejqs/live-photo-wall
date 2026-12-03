@@ -42,7 +42,7 @@ Open http://localhost:3000/sign-in and create the owner account with the email y
    - Variables: the same as the web service, plus `RAILWAY_DOCKERFILE_PATH=worker/Dockerfile` and `RENDER_APP_URL=http://${{web.RAILWAY_PRIVATE_DOMAIN}}:${{web.PORT}}` (use your web service's name).
 4. Open `/sign-in` on your domain and create the owner account.
 
-**Your own domain.** In the web service, Settings, Networking, add a custom domain and create the DNS record Railway shows. Then update `BETTER_AUTH_URL` to the new address, and set the public address on the admin's Event settings page so QR codes use it.
+**Your own domain.** In the web service, Settings, Networking, add a custom domain and create the DNS record Railway shows. Once Railway shows the certificate as issued, update `BETTER_AUTH_URL` to the new address (QR codes, invite links and sign-in all follow it). To send the old address to the new one, set `REDIRECT_FROM_HOSTS` to the old host name(s); paths are kept, so old QR codes still work. If an event has its own public address on Event settings, update or clear it there.
 
 **Scale.** One web instance handles a few hundred guests comfortably: images are resized on upload and served from an in-memory cache with immutable URLs. Live updates (approvals, wall sync) use an in-process event bus, so keep the web service at **one replica**.
 
