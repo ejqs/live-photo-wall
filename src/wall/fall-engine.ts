@@ -1,5 +1,4 @@
-import { DEFAULT_FALL, type FallSettings } from "@/lib/settings-types";
-import { makeRng } from "@/wallmotion";
+import { DEFAULT_FLOW_VARS, DEFAULT_SLIDERS, FALLING_PHOTOS, makeRng, resolveNumber, type FlowLayout, type Value } from "@/wallmotion";
 import type { Rng } from "@/wallmotion/expr";
 import type { Reservation } from "./engine";
 import { imgUrl, type EngineView, type WallPhoto } from "./types";
@@ -7,7 +6,8 @@ import { imgUrl, type EngineView, type WallPhoto } from "./types";
 /** A rectangle in px, relative to the engine's root. */
 export type Box = { x: number; y: number; w: number; h: number };
 
-type Lane = { x: number; v: number; cards: Card[] };
+/** Where a lane sits across the flow (px), its speed, and its photos. */
+type Lane = { c: number; v: number; index: number; cards: Card[] };
 
 type Card = {
   el: HTMLDivElement;
@@ -16,9 +16,12 @@ type Card = {
   photoId: string | null;
   w: number;
   h: number;
-  /** center y of the card, before any push */
-  y: number;
-  jx: number;
+  /** center along the flow, px from the edge photos enter at, before any push */
+  a: number;
+  /** offset across the flow */
+  jc: number;
+  sway: number;
+  size: number;
   rot: number;
   phase: number;
   ox: number;
@@ -45,37 +48,59 @@ type Spot = {
   phase: Phase;
   t0: number;
   hold: number;
+  times: { appear: number; grow: number; shrink: number };
+  push: number;
+  ease: (t: number) => number;
   from?: { x: number; y: number; scale: number };
   join: Card | null;
   cap: HTMLDivElement | null;
 };
 
-export type FallOptions = {
+export type FlowOptions = {
   mode: "live" | "render";
   seed?: number;
   onShown?: (photoId: string) => void;
 };
 
-const T = { appear: 0.45, grow: 1.1, shrink: 1.1 };
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+/** The variables a layout's values can read: wall sliders, falling sliders, effect params. */
+export type FlowConfig = { layout: FlowLayout; vars: Record<string, number>; caption: boolean };
+
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const overlaps = (a: Box, b: Box, pad = 0) => a.x < b.x + b.w + pad && b.x < a.x + a.w + pad && a.y < b.y + b.h + pad && b.y < a.y + a.h + pad;
 
+const EASES: Record<string, (t: number) => number> = {
+  linear: (t) => t,
+  easeInSine: (t) => 1 - Math.cos((t * Math.PI) / 2),
+  easeOutSine: (t) => Math.sin((t * Math.PI) / 2),
+  easeInOutSine: (t) => -(Math.cos(Math.PI * t) - 1) / 2,
+  easeInCubic: (t) => t * t * t,
+  easeOutCubic: (t) => 1 - Math.pow(1 - t, 3),
+  easeInOutCubic: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
+  easeInBack: (t) => 2.70158 * t * t * t - 1.70158 * t * t,
+  easeOutBack: (t) => 1 + 2.70158 * Math.pow(t - 1, 3) + 1.70158 * Math.pow(t - 1, 2),
+  spring: (t) => 1 - Math.exp(-6 * t) * Math.cos(10 * t) * (1 - t),
+};
+const easeFn = (name: string | undefined) => EASES[name ?? ""] ?? bezierEase(name) ?? EASES.easeInOutCubic;
+
 /**
- * The falling wall: no grid. Photos drift down in loose columns, each column at its own slow
- * speed with a little sway and tilt. A photo leaving the bottom comes back in at the top as the
- * next photo in the rotation, so nothing swaps in place. A guest photo making its first
- * appearance fades in, grows big while the falling photos are pushed out of its way, holds,
- * then shrinks into the nearest falling photo's place and falls with the rest.
+ * The flowing wall: no grid. Photos move in loose lanes (columns when falling or rising, rows
+ * when drifting sideways), each lane at its own speed with a little sway and tilt. A photo
+ * leaving the wall comes back in at the other end as the next photo in the rotation, so nothing
+ * swaps in place. A guest photo making its first appearance fades in, grows big while the
+ * others are pushed out of its way, holds, then shrinks into the nearest photo's place.
  *
- * Driven entirely from tick(now), so the same code plays live and renders the video frame by frame.
+ * What it does is set by a layout effect (wallmotion "layout": { "type": "flow" }), the built-in
+ * one being Falling photos. Driven entirely from tick(now), so the same code plays live and
+ * renders the video frame by frame.
  */
 export class FallEngine implements EngineView {
   private root: HTMLElement;
   private layer: HTMLDivElement;
   private rng: Rng;
-  private fall: FallSettings = DEFAULT_FALL;
+  private flow: FlowConfig = { layout: FALLING_PHOTOS.layout!, vars: { ...DEFAULT_SLIDERS, ...DEFAULT_FLOW_VARS }, caption: true };
+  private maxAtOnce = 3;
   private cols = 6;
+  private rows = 5;
   private gapPct = 0;
   private radiusPct = 0;
   private W = 0;
@@ -99,11 +124,12 @@ export class FallEngine implements EngineView {
   private last: number | null = null;
   private time = 0;
   private ro: ResizeObserver | null = null;
+  private flowKey = "";
   swaps = 0;
 
   constructor(
     root: HTMLElement,
-    private opts: FallOptions,
+    private opts: FlowOptions,
   ) {
     this.root = root;
     this.rng = makeRng(opts.seed);
@@ -118,10 +144,16 @@ export class FallEngine implements EngineView {
 
   // ---------- configuration ----------
 
-  setFall(f: FallSettings | undefined) {
-    const prev = this.fall;
-    this.fall = { ...DEFAULT_FALL, ...f };
-    if (prev.tilt !== this.fall.tilt) for (const c of this.cards) c.rot = (this.rng() * 2 - 1) * this.fall.tilt;
+  /** The layout to play. A change of direction or spacing rebuilds the lanes; anything else applies as photos come round. */
+  setFlow(cfg: FlowConfig) {
+    this.flow = cfg;
+    this.maxAtOnce = Math.round(clamp(this.num(cfg.layout.newPhoto?.maxAtOnce, 3), 1, 8));
+    const key = JSON.stringify([cfg.layout.direction, cfg.layout.gap, cfg.layout.size, cfg.layout.speed]);
+    if (key !== this.flowKey) {
+      const first = this.flowKey === "";
+      this.flowKey = key;
+      if (!first) this.build();
+    }
   }
 
   setLook(gapPctOfHeight: number, radiusPctOfCell: number) {
@@ -130,20 +162,22 @@ export class FallEngine implements EngineView {
     this.applyRadius();
   }
 
-  /** Columns of falling photos (the wall's grid columns). Rows don't apply. */
-  setGrid(cols: number) {
+  /** Lanes: the wall's columns when photos move up or down, its rows when they move sideways. */
+  setGrid(cols: number, rows: number) {
     cols = Math.max(1, Math.min(24, Math.round(cols)));
-    if (cols === this.cols && this.cards.length) return;
+    rows = Math.max(1, Math.min(16, Math.round(rows)));
+    if (cols === this.cols && rows === this.rows && this.cards.length) return;
     this.cols = cols;
+    this.rows = rows;
     this.build();
   }
 
-  /** The QR card and protected layers: falling photos bend around them and new photos never cover them. */
+  /** The QR card and protected layers: photos bend around them and new photos never cover them. */
   setObstacles(boxes: Box[]) {
     this.obstacles = boxes;
   }
 
-  /** Text and image layers: a new photo grows somewhere else so it isn't hidden behind them (falling photos still pass under). */
+  /** Text and image layers: a new photo grows somewhere else so it isn't hidden behind them (other photos still pass under). */
   setAvoid(boxes: Box[]) {
     this.avoid = boxes;
   }
@@ -168,7 +202,7 @@ export class FallEngine implements EngineView {
     }
     this.priority = this.priority.filter((id) => this.photos.has(id));
     this.order = this.buildOrder(list);
-    // photos taken off the wall disappear from their card right away (it refills on its next loop)
+    // photos taken off the wall disappear from their card right away
     for (const c of this.cards) if (c.photoId && !this.photos.has(c.photoId)) this.assign(c, null);
     for (const s of [...this.spots]) if (!this.photos.has(s.photoId)) this.dropSpot(s);
     if (!this.cards.length) this.build();
@@ -189,18 +223,17 @@ export class FallEngine implements EngineView {
   /** Book a spot for a new guest photo to appear in about `lead` seconds. */
   reserve(photoId: string, lead: number, hold: number, now: number): Reservation | null {
     if (!this.ready.has(photoId) || this.spots.some((s) => s.photoId === photoId)) return null;
-    if (this.spots.length >= this.fall.maxAtOnce) return null;
-    const s = this.makeSpot(photoId, now + Math.max(0.5, lead), Math.max(this.fall.hold, hold));
+    if (this.spots.length >= this.maxAtOnce) return null;
+    const s = this.makeSpot(photoId, now + Math.max(0.5, lead), hold);
     if (!s) return null;
     this.priority = this.priority.filter((id) => id !== photoId);
     // where it lands, as a cell of the wall's grid, for the guest's mini map
-    const rows = Math.max(1, Math.round((this.H / Math.max(1, this.W)) * this.cols * (4 / 3)));
     return {
       col: clamp(Math.floor((s.x / Math.max(1, this.W)) * this.cols), 0, this.cols - 1),
-      row: clamp(Math.floor((s.y / Math.max(1, this.H)) * rows), 0, rows - 1),
+      row: clamp(Math.floor((s.y / Math.max(1, this.H)) * this.rows), 0, this.rows - 1),
       cols: this.cols,
-      rows,
-      showAt: s.t0 + T.appear,
+      rows: this.rows,
+      showAt: s.t0 + s.times.appear,
       hold: s.hold,
     };
   }
@@ -208,13 +241,15 @@ export class FallEngine implements EngineView {
   // ---------- stats ----------
 
   activity() {
-    const v = (this.base * 0.12 * this.fall.speed) / Math.max(1, this.base * 0.8);
+    const v = this.lanes.reduce((n, l) => n + l.v, 0) / Math.max(1, this.lanes.length);
+    // a photo loops round about every (photo length / speed) seconds in each lane
+    const perLane = (this.base * 0.12 * v) / Math.max(1, this.base * 0.8);
     return {
       changing: this.spots.length,
-      limit: this.fall.maxAtOnce,
+      limit: this.maxAtOnce,
       cells: this.cards.length,
       priority: this.priority.length,
-      every: v > 0 ? 1 / (v * Math.max(1, this.lanes.length)) : 0,
+      every: perLane > 0 ? 1 / (perLane * Math.max(1, this.lanes.length)) : 0,
       maxChanging: 0,
     };
   }
@@ -229,18 +264,17 @@ export class FallEngine implements EngineView {
     return out;
   }
 
-  /** What each column shows, top to bottom, as a grid for the stats window. */
+  /** What each lane shows, in order, as a grid for the stats window (one column per lane). */
   cellIds(): (string | null)[] {
-    const rows = this.grid().rows;
+    const visible = this.visibleByLane();
+    const rows = Math.max(1, ...visible.map((v) => v.length));
     const out: (string | null)[] = [];
-    const visible = this.lanes.map((l) => l.cards.filter((c) => c.y + c.h / 2 > 0 && c.y - c.h / 2 < this.H).sort((a, b) => a.y - b.y));
     for (let r = 0; r < rows; r++) for (const v of visible) out.push(v[r]?.photoId ?? null);
     return out;
   }
 
   grid() {
-    const rows = Math.max(1, ...this.lanes.map((l) => l.cards.filter((c) => c.y + c.h / 2 > 0 && c.y - c.h / 2 < this.H).length));
-    return { cols: this.lanes.length || this.cols, rows };
+    return { cols: this.lanes.length || this.cols, rows: Math.max(1, ...this.visibleByLane().map((v) => v.length)) };
   }
 
   blockedCells(): number[] {
@@ -251,6 +285,10 @@ export class FallEngine implements EngineView {
   }
   safeCells(): number[] {
     return [];
+  }
+
+  private visibleByLane() {
+    return this.lanes.map((l) => l.cards.filter((c) => c.a + this.ext(c) / 2 > 0 && c.a - this.ext(c) / 2 < this.alongLen()).sort((a, b) => a.a - b.a));
   }
 
   private shownIds(): string[] {
@@ -271,46 +309,45 @@ export class FallEngine implements EngineView {
     this.startWaiting(now);
     for (const s of [...this.spots]) this.stepSpot(s, now);
 
-    const fall = this.base * 0.12 * this.fall.speed * dt;
+    const step = this.base * 0.12 * dt;
     const follow = 1 - Math.pow(0.002, dt);
+    const len = this.alongLen();
     for (const lane of this.lanes) {
-      for (const c of lane.cards) c.y += fall * lane.v;
-      // a card fully below the wall loops back above the top one with the next photo
+      for (const c of lane.cards) c.a += step * lane.v;
+      // a photo fully past the far edge loops back in behind the last one with the next photo
       for (const c of lane.cards) {
-        if (c.claimed || c.y - c.h / 2 <= this.H + this.base * 0.1) continue;
-        const top = Math.min(...lane.cards.filter((o) => o !== c).map((o) => o.y - o.h / 2));
+        if (c.claimed || c.a - this.ext(c) / 2 <= len + this.base * 0.1) continue;
+        const back = Math.min(...lane.cards.filter((o) => o !== c).map((o) => o.a - this.ext(o) / 2));
         this.assign(c, this.take(this.allReady()));
-        this.sizeCard(c);
-        c.y = top - this.gap() - c.h / 2;
+        this.dressCard(c);
+        c.a = back - this.gap() - this.ext(c) / 2;
         c.ox = 0;
         c.oy = 0;
-        c.jx = (this.rng() * 2 - 1) * this.base * 0.05;
         this.swaps++;
       }
       for (const c of lane.cards) {
-        const bx = lane.x + c.jx + Math.sin(this.time * 0.6 + c.phase) * this.base * 0.03;
-        const by = c.y;
+        const { x: bx, y: by } = this.screen(c);
         let tx = 0;
         let ty = 0;
-        const push = (cx: number, cy: number, hw: number, hh: number) => {
+        const push = (cx: number, cy: number, hw: number, hh: number, strength: number) => {
           const ax = hw + c.w * 0.45;
           const ay = hh + c.h * 0.45;
           const dx = bx - cx;
           const dy = by - cy;
           const d = Math.hypot(dx / ax, dy / ay);
-          if (d >= 1) return;
+          if (d >= 1 || strength <= 0) return;
           if (d < 0.05) {
-            tx += (c.phase > Math.PI ? 1 : -1) * ax;
+            tx += (c.phase > Math.PI ? 1 : -1) * ax * strength;
             return;
           }
-          tx += dx / d - dx;
-          ty += dy / d - dy;
+          tx += (dx / d - dx) * strength;
+          ty += (dy / d - dy) * strength;
         };
         for (const s of this.spots) {
           if (s.phase === "booked" || s.join === c) continue;
-          push(s.x, s.y, (s.w * s.scale) / 2 + this.base * 0.08, (s.h * s.scale) / 2 + this.base * 0.08);
+          push(s.x, s.y, (s.w * s.scale) / 2 + this.base * 0.08, (s.h * s.scale) / 2 + this.base * 0.08, s.push);
         }
-        for (const o of this.obstacles) push(o.x + o.w / 2, o.y + o.h / 2, o.w / 2 + this.base * 0.06, o.h / 2 + this.base * 0.06);
+        for (const o of this.obstacles) push(o.x + o.w / 2, o.y + o.h / 2, o.w / 2 + this.base * 0.06, o.h / 2 + this.base * 0.06, 1);
         c.ox += (tx - c.ox) * follow;
         c.oy += (ty - c.oy) * follow;
         c.el.style.transform = `translate3d(${bx + c.ox - c.w / 2}px,${by + c.oy - c.h / 2}px,0) rotate(${c.rot}deg)`;
@@ -326,21 +363,64 @@ export class FallEngine implements EngineView {
     this.spots = [];
   }
 
+  // ---------- geometry ----------
+
+  private vertical() {
+    const d = this.flow.layout.direction ?? "down";
+    return d === "down" || d === "up";
+  }
+  private alongLen() {
+    return this.vertical() ? this.H : this.W;
+  }
+  private crossLen() {
+    return this.vertical() ? this.W : this.H;
+  }
+  /** A card's length along the flow. */
+  private ext(c: { w: number; h: number }) {
+    return this.vertical() ? c.h : c.w;
+  }
+  /** Where a card sits on screen, before any push. */
+  private screen(c: Card) {
+    const cross = c.lane.c + c.jc + Math.sin(this.time * 0.6 + c.phase) * this.base * c.sway;
+    switch (this.flow.layout.direction ?? "down") {
+      case "up":
+        return { x: cross, y: this.H - c.a };
+      case "right":
+        return { x: c.a, y: cross };
+      case "left":
+        return { x: this.W - c.a, y: cross };
+      default:
+        return { x: cross, y: c.a };
+    }
+  }
+
+  /** A layout value, worked out with the wall's variables (and lane variables, if given). Falls back on bad input. */
+  private num(v: Value | undefined, fallback: number, extra?: Record<string, number>) {
+    if (v === undefined) return fallback;
+    try {
+      const n = resolveNumber(v, { vars: extra ? { ...this.flow.vars, ...extra } : this.flow.vars, rng: this.rng, varyFactor: 1 });
+      return Number.isFinite(n) ? n : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
   // ---------- new photos ----------
 
   private startWaiting(now: number) {
-    if (!this.priority.length || this.spots.length >= this.fall.maxAtOnce) return;
+    if (!this.priority.length || this.spots.length >= this.maxAtOnce) return;
     const i = this.priority.findIndex((id) => this.ready.has(id));
     if (i < 0) return;
     const id = this.priority[i];
-    if (this.makeSpot(id, now, this.fall.hold)) this.priority.splice(i, 1);
+    if (this.makeSpot(id, now, 0)) this.priority.splice(i, 1);
   }
 
-  private makeSpot(photoId: string, at: number, hold: number): Spot | null {
+  private makeSpot(photoId: string, at: number, minHold: number): Spot | null {
     const p = this.photos.get(photoId);
     if (!p) return null;
-    const { w, h } = this.cardSize(p);
-    let k = this.fall.grow;
+    const np = this.flow.layout.newPhoto ?? {};
+    const { w, h } = this.cardSize(p, 1);
+    let k = clamp(this.num(np.grow, 3), 1, 6);
     let place: { x: number; y: number; big: Box } | null = null;
     while (k >= 1 && !(place = this.findPlace(w, h, k))) k -= 0.25;
     if (!place) return null;
@@ -354,7 +434,7 @@ export class FallEngine implements EngineView {
     img.src = imgUrl("view", p.hash);
     el.append(img);
     let cap: HTMLDivElement | null = null;
-    if (this.fall.caption && (p.name || p.caption)) {
+    if ((np.caption ?? this.flow.caption) && (p.name || p.caption)) {
       cap = document.createElement("div");
       cap.className = "lpw-fall-cap";
       if (p.name) {
@@ -369,8 +449,6 @@ export class FallEngine implements EngineView {
       }
       el.append(cap);
     }
-    el.style.width = `${w}px`;
-    el.style.height = `${h}px`;
     el.style.opacity = "0";
     el.style.borderRadius = this.radiusCss();
     this.layer.append(el);
@@ -387,7 +465,14 @@ export class FallEngine implements EngineView {
       big: place.big,
       phase: "booked",
       t0: at,
-      hold,
+      hold: Math.max(minHold, clamp(this.num(np.hold, 6), 0.5, 60)),
+      times: {
+        appear: clamp(this.num(np.appear, 0.45), 0, 5),
+        grow: clamp(this.num(np.growTime, 1.1), 0, 5),
+        shrink: clamp(this.num(np.shrinkTime, 1.1), 0, 5),
+      },
+      push: clamp(this.num(np.push, 1), 0, 3),
+      ease: easeFn(np.ease),
       join: null,
       cap,
     };
@@ -416,6 +501,7 @@ export class FallEngine implements EngineView {
 
   private stepSpot(s: Spot, now: number): void {
     const t = now - s.t0;
+    const progress = (d: number) => (d <= 0 ? 1 : clamp(t / d, 0, 1));
     if (s.phase === "booked") {
       if (t < 0) return;
       s.phase = "appear";
@@ -426,17 +512,16 @@ export class FallEngine implements EngineView {
       return this.stepSpot(s, now);
     }
     if (s.phase === "appear") {
-      const p = clamp(t / T.appear, 0, 1);
-      s.scale = 0.9 + 0.1 * ease(p);
+      const p = progress(s.times.appear);
+      s.scale = 0.9 + 0.1 * EASES.easeOutCubic(p);
       s.el.style.opacity = String(p);
       if (p >= 1) this.nextPhase(s, "grow", now);
     } else if (s.phase === "grow") {
-      const p = clamp(t / T.grow, 0, 1);
-      s.scale = 1 + (s.k - 1) * ease(p);
+      const p = progress(s.times.grow);
+      s.scale = 1 + (s.k - 1) * s.ease(p);
       if (p >= 1) this.nextPhase(s, "hold", now);
     } else if (s.phase === "hold") {
-      const cap = s.cap;
-      if (cap) cap.style.opacity = String(clamp(Math.min(t / 0.4, (s.hold - t) / 0.3), 0, 1));
+      if (s.cap) s.cap.style.opacity = String(clamp(Math.min(t / 0.4, (s.hold - t) / 0.3), 0, 1));
       if (t >= s.hold) {
         this.nextPhase(s, "shrink", now);
         s.from = { x: s.x, y: s.y, scale: s.scale };
@@ -444,13 +529,14 @@ export class FallEngine implements EngineView {
         if (s.join) s.join.claimed = true;
       }
     } else if (s.phase === "shrink") {
-      const p = clamp(t / T.shrink, 0, 1);
-      const e = ease(p);
+      const p = progress(s.times.shrink);
+      const e = s.ease(p);
       const c = s.join;
       const from = s.from!;
       if (c) {
-        const cx = c.lane.x + c.jx + c.ox + Math.sin(this.time * 0.6 + c.phase) * this.base * 0.03;
-        const cy = c.y + c.oy;
+        const pos = this.screen(c);
+        const cx = pos.x + c.ox;
+        const cy = pos.y + c.oy;
         s.x = from.x + (cx - from.x) * e;
         s.y = from.y + (cy - from.y) * e;
         s.scale = from.scale + (Math.max(c.w / s.w, c.h / s.h) - from.scale) * e;
@@ -480,8 +566,8 @@ export class FallEngine implements EngineView {
 
   private place(s: Spot) {
     // size it for real instead of scaling, so the photo stays sharp when big
-    const w = s.w * s.scale;
-    const h = s.h * s.scale;
+    const w = s.w * Math.max(0, s.scale);
+    const h = s.h * Math.max(0, s.scale);
     s.el.style.width = `${w}px`;
     s.el.style.height = `${h}px`;
     s.el.style.transform = `translate3d(${s.x - w / 2}px,${s.y - h / 2}px,0) rotate(${s.rot}deg)`;
@@ -497,15 +583,17 @@ export class FallEngine implements EngineView {
     this.spots = this.spots.filter((x) => x !== s);
   }
 
-  /** The falling photo the new photo glides into: the nearest one fully on the wall that isn't taken. */
+  /** The photo the new photo glides into: the nearest one well inside the wall that isn't taken. */
   private nearestCard(s: Spot): Card | null {
     let best: Card | null = null;
     let bd = Infinity;
+    const len = this.alongLen();
     for (const c of this.cards) {
-      if (c.claimed) continue;
-      const cy = c.y + c.oy;
-      if (cy < c.h || cy > this.H - c.h * 1.5) continue;
-      const d = Math.hypot(c.lane.x + c.jx + c.ox - s.x, cy - s.y);
+      if (c.claimed || !c.photoId) continue;
+      const e = this.ext(c);
+      if (c.a < e || c.a > len - e * 1.5) continue;
+      const pos = this.screen(c);
+      const d = Math.hypot(pos.x + c.ox - s.x, pos.y + c.oy - s.y);
       if (d < bd) {
         bd = d;
         best = c;
@@ -516,7 +604,7 @@ export class FallEngine implements EngineView {
 
   // ---------- rotation ----------
 
-  /** Next photo for a falling card: the rotation, skipping what's on screen and guest photos still waiting for their debut. */
+  /** Next photo for a card: the rotation, skipping what's on screen and guest photos still waiting for their debut. */
   private take(allowRepeat = true): string | null {
     const n = this.order.length;
     if (!n) return null;
@@ -562,7 +650,8 @@ export class FallEngine implements EngineView {
   // ---------- layout ----------
 
   private gap() {
-    return Math.max(this.base * 0.1, (this.gapPct / 100) * this.H);
+    const share = clamp(this.num(this.flow.layout.gap, 0.12), 0, 1);
+    return Math.max(this.base * share, (this.gapPct / 100) * this.H);
   }
 
   private radiusCss() {
@@ -576,15 +665,23 @@ export class FallEngine implements EngineView {
   }
 
   /** A card's size from its photo's shape, so nothing gets cropped hard. */
-  private cardSize(p: WallPhoto | undefined) {
+  private cardSize(p: WallPhoto | undefined, size: number) {
     const aspect = p && p.w && p.h ? clamp(p.w / p.h, 0.66, 1.6) : 4 / 3;
-    const area = this.base * this.base * 0.56;
-    const w = Math.min(this.base * 0.9, Math.sqrt(area * aspect));
+    const area = this.base * this.base * 0.56 * size * size;
+    // keep it inside its lane
+    const w = this.vertical() ? Math.min(this.base * 0.95, Math.sqrt(area * aspect)) : Math.min(this.base * 0.95 * aspect, Math.sqrt(area * aspect));
     return { w, h: w / aspect };
   }
 
-  private sizeCard(c: Card) {
-    const { w, h } = this.cardSize(c.photoId ? this.photos.get(c.photoId) : undefined);
+  /** Give a card fresh per-photo values (size, tilt, sway) from the layout, then size it. */
+  private dressCard(c: Card) {
+    const lv = { lane: c.lane.index, lanes: this.lanes.length || 1 };
+    const l = this.flow.layout;
+    c.size = clamp(this.num(l.size, 1, lv), 0.3, 1.5);
+    c.rot = clamp(this.num(l.tilt, 0, lv), -45, 45);
+    c.sway = clamp(this.num(l.sway, 0.03, lv), 0, 0.5);
+    c.jc = (this.rng() * 2 - 1) * this.base * 0.05;
+    const { w, h } = this.cardSize(c.photoId ? this.photos.get(c.photoId) : undefined, c.size);
     c.w = w;
     c.h = h;
     c.el.style.width = `${w}px`;
@@ -612,15 +709,15 @@ export class FallEngine implements EngineView {
     this.cards = [];
     this.lanes = [];
     if (!this.W || !this.H) return;
-    this.base = this.W / this.cols;
-    for (let i = 0; i < this.cols; i++) {
-      const lane: Lane = {
-        x: (i + 0.5) * this.base,
-        v: 0.75 + this.rng() * 0.5,
-        cards: [],
-      };
-      let y = -this.rng() * this.base;
-      while (y < this.H + this.base * 1.6) {
+    const n = this.vertical() ? this.cols : this.rows;
+    this.base = this.crossLen() / n;
+    const len = this.alongLen();
+    for (let i = 0; i < n; i++) {
+      const lane: Lane = { c: (i + 0.5) * this.base, v: 0, index: i, cards: [] };
+      lane.v = clamp(this.num(this.flow.layout.speed, 1, { lane: i, lanes: n }), 0, 10);
+      this.lanes.push(lane);
+      let a = -this.rng() * this.base;
+      while (a < len + this.base * 1.6) {
         const el = document.createElement("div");
         el.className = "lpw-fall-card";
         const img = document.createElement("img");
@@ -630,29 +727,14 @@ export class FallEngine implements EngineView {
         img.draggable = false;
         el.append(img);
         this.layer.append(el);
-        const c: Card = {
-          el,
-          img,
-          lane,
-          photoId: null,
-          w: 0,
-          h: 0,
-          y: 0,
-          jx: (this.rng() * 2 - 1) * this.base * 0.05,
-          rot: (this.rng() * 2 - 1) * this.fall.tilt,
-          phase: this.rng() * Math.PI * 2,
-          ox: 0,
-          oy: 0,
-          claimed: false,
-        };
+        const c: Card = { el, img, lane, photoId: null, w: 0, h: 0, a: 0, jc: 0, sway: 0, size: 1, rot: 0, phase: this.rng() * Math.PI * 2, ox: 0, oy: 0, claimed: false };
         this.assign(c, this.take(this.allReady()));
-        this.sizeCard(c);
-        c.y = y + c.h / 2;
-        y += c.h + this.gap();
+        this.dressCard(c);
+        c.a = a + this.ext(c) / 2;
+        a += this.ext(c) + this.gap();
         lane.cards.push(c);
         this.cards.push(c);
       }
-      this.lanes.push(lane);
     }
     this.applyRadius();
   }
@@ -683,20 +765,38 @@ export class FallEngine implements EngineView {
       const id = this.take(this.allReady());
       if (!id) break;
       this.assign(c, id);
-      this.sizeCard(c);
+      this.dressCard(c);
       changed = true;
     }
     if (changed) for (const l of this.lanes) this.restack(l);
   }
 
-  /** Re-space a column after its photos changed shape: the lowest card stays, the rest stack above it. */
+  /** Re-space a lane after its photos changed shape: the one furthest along stays, the rest line up behind it. */
   private restack(lane: Lane) {
-    const cs = [...lane.cards].sort((a, b) => b.y - a.y);
-    for (let i = 1; i < cs.length; i++) cs[i].y = cs[i - 1].y - cs[i - 1].h / 2 - this.gap() - cs[i].h / 2;
+    const cs = [...lane.cards].sort((a, b) => b.a - a.a);
+    for (let i = 1; i < cs.length; i++) cs[i].a = cs[i - 1].a - this.ext(cs[i - 1]) / 2 - this.gap() - this.ext(cs[i]) / 2;
   }
 }
 
-/** CSS the falling engine expects (inject once). */
+/** A JS version of "cubic-bezier(a,b,c,d)" eases (solved numerically). */
+function bezierEase(src: string | undefined): ((t: number) => number) | null {
+  const m = src?.match(/^cubic-bezier\(\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\)$/);
+  if (!m) return null;
+  const [x1, y1, x2, y2] = m.slice(1).map(Number);
+  const bez = (t: number, p1: number, p2: number) => 3 * (1 - t) * (1 - t) * t * p1 + 3 * (1 - t) * t * t * p2 + t * t * t;
+  return (x: number) => {
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      if (bez(mid, x1, x2) < x) lo = mid;
+      else hi = mid;
+    }
+    return bez((lo + hi) / 2, y1, y2);
+  };
+}
+
+/** CSS the flowing engine expects (inject once). */
 export const FALL_CSS = `
 .lpw-fall{position:absolute;inset:0;overflow:hidden;}
 .lpw-fall-card{position:absolute;left:0;top:0;overflow:hidden;will-change:transform;transform-origin:center;box-shadow:0 0.6cqh 1.8cqh rgba(0,0,0,.5);backface-visibility:hidden;}

@@ -1,7 +1,8 @@
 "use client";
 
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
-import { WHITEN_AND_DROP, checkEffect, type MotionDoc } from "@/wallmotion";
+import { FALLING_PHOTOS, WHITEN_AND_DROP, checkEffect, type FlowLayout, type MotionDoc } from "@/wallmotion";
+import { DEFAULT_FALL } from "@/lib/settings-types";
 import { DesignOverlay, FontFaces } from "./design-overlay";
 import { ENGINE_CSS, WallEngine, type Reservation } from "./engine";
 import { FALL_CSS, FallEngine, type Box } from "./fall-engine";
@@ -38,7 +39,21 @@ export function resolveEffect(manifest: WallManifest): { doc: MotionDoc; params:
   return { doc: WHITEN_AND_DROP, params: {}, warning: `Effect "${manifest.motion.effectName}" could not play; using the built-in effect.` };
 }
 
-/** The wall: a grid of swapping cells, or loose columns of falling photos (Motion page, "Wall style"). */
+/**
+ * Which flowing layout the wall plays, or null for the grid. The "Falling photos" wall style plays the
+ * chosen effect's `layout` block when it has one, otherwise the built-in falling photos.
+ */
+export function resolveFlow(
+  manifest: WallManifest,
+  effectOverride?: PlayerProps["effectOverride"],
+): { layout: FlowLayout; params: Record<string, number> } | null {
+  if (manifest.motion.layout !== "fall") return null;
+  const effect = effectOverride ?? resolveEffect(manifest);
+  if (effect.doc.layout) return { layout: effect.doc.layout, params: effect.params };
+  return { layout: FALLING_PHOTOS.layout!, params: {} };
+}
+
+/** The wall: a grid of swapping cells, or a free flow of photos (Motion page, "Wall style"). */
 export const WallPlayer = forwardRef<PlayerHandle, PlayerProps>(function WallPlayer(props, ref) {
   return props.manifest.motion.layout === "fall" ? <FallPlayer ref={ref} {...props} /> : <GridPlayer ref={ref} {...props} />;
 });
@@ -96,8 +111,10 @@ const GridPlayer = forwardRef<PlayerHandle, PlayerProps>(function GridPlayer(
   cbs.current = { onReady, onShown, onWarning, onFailed };
 
   const effect = useMemo(() => {
-    if (effectOverride) return { ...effectOverride, warning: null };
-    return resolveEffect(manifest);
+    const e = effectOverride ? { ...effectOverride, warning: null } : resolveEffect(manifest);
+    // a layout effect only plays on the "Falling photos" wall style; the grid keeps its swaps
+    if (e.doc.layout) return { doc: WHITEN_AND_DROP, params: {}, warning: null };
+    return e;
   }, [manifest, effectOverride]);
 
   const now = () => (mode === "render" ? clock.current : performance.now() / 1000);
@@ -223,9 +240,9 @@ function boxes(root: HTMLElement, selector: string): Box[] {
   });
 }
 
-/** The falling wall: no grid, photos drift down and new guest photos grow big for a moment. */
+/** The flowing wall: no grid, photos drift by and new guest photos grow big for a moment. */
 const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
-  { manifest, mode = "live", hideQr, seed, onReady, onShown, onFailed, onWarning, concurrency = 6 },
+  { manifest, mode = "live", hideQr, seed, effectOverride, onReady, onShown, onFailed, onWarning, concurrency = 6 },
   ref,
 ) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -241,8 +258,6 @@ const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
   useEffect(() => {
     const engine = new FallEngine(stageRef.current!, { mode, seed, onShown: (id) => cbs.current.onShown?.(id) });
     engineRef.current = engine;
-    // custom swap effects only apply to the grid, so there is nothing to warn about here
-    cbs.current.onWarning?.(null);
     let raf = 0;
     if (mode === "live") {
       const loop = () => {
@@ -259,17 +274,35 @@ const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const flow = useMemo(() => resolveFlow(manifest, effectOverride), [manifest, effectOverride]);
+  const fall = useMemo(() => ({ ...DEFAULT_FALL, ...manifest.motion.fall }), [manifest.motion.fall]);
   useEffect(() => {
-    engineRef.current?.setFall(manifest.motion.fall);
-  }, [manifest.motion.fall]);
+    // a broken custom effect falls back to the built-in falling photos; say so like the grid does
+    cbs.current.onWarning?.(effectOverride ? null : resolveEffect(manifest).warning);
+    if (!flow) return;
+    engineRef.current?.setFlow({
+      layout: flow.layout,
+      vars: {
+        ...manifest.motion.sliders,
+        fallSpeed: fall.speed,
+        fallTilt: fall.tilt,
+        growTo: fall.grow,
+        growHold: fall.hold,
+        maxAtOnce: fall.maxAtOnce,
+        ...flow.params,
+      },
+      caption: fall.caption,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [flow, fall, manifest.motion.sliders]);
 
   useEffect(() => {
     engineRef.current?.setLook(manifest.design.gap, manifest.design.radius);
   }, [manifest.design.gap, manifest.design.radius]);
 
   useEffect(() => {
-    engineRef.current?.setGrid(manifest.wall.cols);
-  }, [manifest.wall.cols]);
+    engineRef.current?.setGrid(manifest.wall.cols, manifest.wall.rows);
+  }, [manifest.wall.cols, manifest.wall.rows]);
 
   // the QR card and protected layers push falling photos aside; safe zones keep new photos out
   const qrHidden = !!hideQr || !manifest.wall.showQr;
