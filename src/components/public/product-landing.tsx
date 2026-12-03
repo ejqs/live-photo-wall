@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRightIcon, ImagesIcon, MailIcon, MonitorPlayIcon, PaletteIcon, QrCodeIcon, ShieldCheckIcon, WifiOffIcon, type LucideIcon } from "lucide-react";
 
 /** Allo by Josh Puckett, SIL Open Font License 1.1 (see src/app/fonts/allo/OFL.txt). Loaded on this page only. */
-const allo = localFont({
+export const allo = localFont({
   src: "../../app/fonts/allo/AlloVariableFriendly.woff2",
   weight: "100 900",
   display: "swap",
@@ -112,9 +112,9 @@ export function ProductLanding({ contactEmail }: { contactEmail: string | null }
               Get in touch
               <ArrowRightIcon aria-hidden="true" className="size-4" />
             </a>
-            <Link href="/sign-in" className="inline-flex items-center rounded-lg px-5 py-3 font-medium text-[#6b6a66] transition-colors hover:bg-[#efede9] hover:text-[#2f2e2b]">
-              Host sign in
-            </Link>
+            <a href="#features" className="inline-flex items-center rounded-lg px-5 py-3 font-medium text-[#6b6a66] transition-colors hover:bg-[#efede9] hover:text-[#2f2e2b]">
+              See features
+            </a>
           </div>
         </section>
 
@@ -123,7 +123,7 @@ export function ProductLanding({ contactEmail }: { contactEmail: string | null }
         </div>
 
         <section aria-labelledby="features" className="border-t border-[#e9e7e3] py-16">
-          <h2 id="features" className="text-3xl font-[700] tracking-tight sm:text-4xl">
+          <h2 id="features" className="scroll-mt-6 text-3xl font-[700] tracking-tight sm:text-4xl">
             Everything the night needs.
           </h2>
           <ul className="mt-10 grid gap-x-10 gap-y-10 sm:grid-cols-2 lg:grid-cols-3">
@@ -157,9 +157,14 @@ export function ProductLanding({ contactEmail }: { contactEmail: string | null }
           <span>
             © {new Date().getFullYear()} {PRODUCT_NAME}
           </span>
-          <Link href="/sign-in" className="hover:text-[#2f2e2b]">
-            Host sign in
-          </Link>
+          <nav aria-label="Legal" className="flex gap-4">
+            <Link href="/terms" className="hover:text-[#2f2e2b]">
+              Terms
+            </Link>
+            <Link href="/privacy" className="hover:text-[#2f2e2b]">
+              Privacy
+            </Link>
+          </nav>
         </footer>
       </main>
     </div>
