@@ -9,6 +9,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { acceptInviteAction } from "./actions";
+import { track } from "@/lib/analytics";
 
 export function InviteForm(props: { token: string; name: string; email: string; eventName: string | null; role: string }) {
   const router = useRouter();
@@ -41,6 +42,7 @@ export function InviteForm(props: { token: string; name: string; email: string; 
           start(async () => {
             const r = await acceptInviteAction(props.token, password);
             if (r.error) return setError(r.error);
+            track("invite_accepted");
             router.replace("/account");
             router.refresh();
           });

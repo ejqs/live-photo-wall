@@ -31,6 +31,7 @@
     "next": "16.4.5",
     "playwright-core": "1.63.0",
     "postgres": "^4.1.0",
+    "posthog-js": "^1.457.0",
     "qr-code-styling": "^1.9.2",
     "radix-ui": "^1.8.1",
     "react": "19.3.0",

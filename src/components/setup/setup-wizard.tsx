@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { DESIGN_PRESETS, type DesignPreset } from "@/lib/design-presets";
 import { cn } from "@/lib/utils";
 import { DesignOverlay } from "@/wall/design-overlay";
+import { track } from "@/lib/analytics";
 
 type Props = {
   firstName: string;
@@ -99,6 +100,7 @@ export function SetupWizard(props: Props) {
     start(async () => {
       const r = await finishSetup(skipped);
       if (!r.ok) return void toast.error(r.error);
+      track("setup_finished", { skipped });
       router.replace("/account");
       router.refresh();
     });
@@ -548,6 +550,7 @@ export function SetupWizard(props: Props) {
                       e.preventDefault();
                       start(async () => {
                         await finishSetup(false);
+                        track("setup_finished", { skipped: false });
                         router.push(i.href);
                       });
                     }}
