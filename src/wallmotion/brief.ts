@@ -1,5 +1,5 @@
-import { WHITEN_AND_DROP } from "./builtins";
-import { EASES, LIMITS, PICKS, PROPS } from "./types";
+import { FALLING_PHOTOS, WHITEN_AND_DROP } from "./builtins";
+import { DIRECTIONS, EASES, LIMITS, PICKS, PROPS } from "./types";
 
 /** Instructions an admin can paste into any AI chat so it writes valid effect files. */
 export function aiBrief(): string {
@@ -21,6 +21,15 @@ export function aiBrief(): string {
     "",
     "Example (the built-in effect):",
     JSON.stringify(WHITEN_AND_DROP),
+    "",
+    "",
+    "LAYOUT EFFECTS (no grid): instead of a timeline, an effect can describe the whole wall with a \"layout\" block. Photos flow in loose lanes and loop around; a guest photo's first appearance grows big while the others are pushed out of its way, then it shrinks and joins the flow. Use this when I ask for falling, floating, drifting or scattered photos.",
+    `- layout: { "type": "flow", "direction": ${DIRECTIONS.map((d) => `"${d}"`).join(" | ")}, "speed" (per lane, 0-10, 1 = slow drift), "tilt" (per photo, degrees), "sway" (per photo, 0-0.5 of a lane width), "size" (per photo, 0.3-1.5), "gap" (0-1 of a lane width), "newPhoto": { "grow" (1-6 photo widths), "hold" (seconds big), "maxAtOnce" (1-8), "appear", "growTime", "shrinkTime" (seconds), "push" (0-3, 1 = just clear), "ease", "caption" (true/false) } }.`,
+    "- Leave timeline as [] for a layout effect. Per-lane and per-photo values are worked out again for every lane and photo, so rand() gives variety. Extra variables in layout values: $lane (0-based) and $lanes, and the falling sliders $fallSpeed $fallTilt $growTo $growHold $maxAtOnce.",
+    "- The big photo always stays clear of the QR code, text, logos and safe zones; you don't need to handle that.",
+    "",
+    "Example layout effect (the built-in falling photos):",
+    JSON.stringify(FALLING_PHOTOS),
     "",
     "Ask me what feel I want (calm, playful, dramatic) if I have not said. When I report an error message from the editor, fix only that part and send the whole JSON again.",
   ].join("\n");

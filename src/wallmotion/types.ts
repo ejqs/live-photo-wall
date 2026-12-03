@@ -64,11 +64,52 @@ export type Scheduler = {
   stagger?: string;
 };
 
+export const DIRECTIONS = ["down", "up", "left", "right"] as const;
+export type Direction = (typeof DIRECTIONS)[number];
+
+/**
+ * A whole-wall layout instead of the grid: photos flow in loose lanes (columns, or rows when
+ * moving sideways) and loop around. A guest photo's first appearance grows big for a moment.
+ * Numbers can be expressions; per-photo values are worked out again for every photo.
+ */
+export type FlowLayout = {
+  type: "flow";
+  direction?: Direction;
+  /** per lane: speed multiplier (1 = a slow drift) */
+  speed?: Value;
+  /** per photo: degrees of lean */
+  tilt?: Value;
+  /** per photo: side-to-side sway, as a share of a lane's width */
+  sway?: Value;
+  /** per photo: size multiplier */
+  size?: Value;
+  /** space between photos in a lane, as a share of a lane's width */
+  gap?: Value;
+  newPhoto?: {
+    /** grown size, in photo widths */
+    grow?: Value;
+    /** seconds it stays big */
+    hold?: Value;
+    maxAtOnce?: Value;
+    appear?: Value;
+    growTime?: Value;
+    shrinkTime?: Value;
+    /** how hard other photos are pushed away (0 = not at all, 1 = just clear of it) */
+    push?: Value;
+    ease?: string;
+    /** show the guest's name and caption (default: the Motion page switch) */
+    caption?: boolean;
+  };
+};
+
 export type MotionDoc = {
   format: typeof FORMAT;
   name: string;
   params?: Record<string, Param>;
+  /** swap steps for one grid cell (empty for a layout effect) */
   timeline: Step[];
+  /** play a whole-wall layout instead of the grid */
+  layout?: FlowLayout;
   scheduler?: Scheduler;
   /** Color of the cover layer (default white) */
   cover?: string;
@@ -114,6 +155,13 @@ export const DEFAULT_SLIDERS: MotionSliders = {
   cols: 6,
   rows: 5,
 };
+
+/** The falling-style sliders on the Motion page, readable as $name in any effect. */
+export type FlowVars = { fallSpeed: number; fallTilt: number; growTo: number; growHold: number; maxAtOnce: number };
+export const DEFAULT_FLOW_VARS: FlowVars = { fallSpeed: 1, fallTilt: 3, growTo: 3, growHold: 6, maxAtOnce: 3 };
+
+/** Lane variables available in layout values. */
+export const LANE_VARS = ["lane", "lanes"] as const;
 
 /** Cell variables available in expressions. */
 export const CELL_VARS = ["row", "col", "rows", "cols", "i"] as const;

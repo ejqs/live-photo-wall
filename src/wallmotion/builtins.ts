@@ -19,6 +19,27 @@ export const WHITEN_AND_DROP: MotionDoc = {
   scheduler: { every: "$swapEvery", jitter: "$jitter", maxChanging: "$maxChanging", hold: "$hold", pick: "oldest-half-random" },
 };
 
+/**
+ * The built-in falling layout: photos drift down in loose columns, and a guest photo's first
+ * appearance grows big while the others move out of its way. Driven by the falling-style
+ * sliders on the Motion page ($fallSpeed, $fallTilt, $growTo, $growHold, $maxAtOnce).
+ */
+export const FALLING_PHOTOS: MotionDoc = {
+  format: FORMAT,
+  name: "Falling photos",
+  timeline: [],
+  layout: {
+    type: "flow",
+    direction: "down",
+    speed: "$fallSpeed * rand(0.75, 1.25)",
+    tilt: "rand(-1, 1) * $fallTilt",
+    sway: 0.03,
+    size: "rand(0.92, 1.05)",
+    gap: 0.12,
+    newPhoto: { grow: "$growTo", hold: "$growHold", maxAtOnce: "$maxAtOnce", appear: 0.45, growTime: 1.1, shrinkTime: 1.1, push: 1, ease: "easeInOutCubic" },
+  },
+};
+
 export const BUILTIN_ID = "builtin";
 
 /** Starting points offered by "+ New custom effect". */
@@ -65,6 +86,50 @@ export const TEMPLATES: { id: string; label: string; doc: MotionDoc }[] = [
         { layer: "new", dur: "$fade", ease: "easeInOutSine", from: { opacity: 0 }, to: { opacity: 1 } },
       ],
       scheduler: { every: "$swapEvery", pick: "oldest-half-random" },
+    },
+  },
+  {
+    id: "flow-rise",
+    label: "Layout: rising photos",
+    doc: {
+      format: FORMAT,
+      name: "Rising photos",
+      params: {
+        rise: { type: "number", default: 0.7, min: 0.1, max: 3, label: "Rise speed" },
+        bounce: { type: "number", default: 1.2, min: 0, max: 3, label: "Push strength" },
+      },
+      timeline: [],
+      layout: {
+        type: "flow",
+        direction: "up",
+        speed: "$rise * rand(0.6, 1.4)",
+        tilt: "rand(-2, 2)",
+        sway: 0.06,
+        size: "rand(0.8, 1.05)",
+        gap: 0.2,
+        newPhoto: { grow: 2.5, hold: "$growHold", maxAtOnce: "$maxAtOnce", appear: 0.6, growTime: 1.4, shrinkTime: 1.4, push: "$bounce", ease: "easeOutBack" },
+      },
+    },
+  },
+  {
+    id: "flow-drift",
+    label: "Layout: sideways drift",
+    doc: {
+      format: FORMAT,
+      name: "Sideways drift",
+      params: { drift: { type: "number", default: 1, min: 0.1, max: 3, label: "Drift speed" } },
+      timeline: [],
+      layout: {
+        type: "flow",
+        direction: "right",
+        // alternate lanes go a little faster, like traffic
+        speed: "$drift * (0.8 + 0.4 * ($lane - 2 * round($lane / 2 - 0.25)))",
+        tilt: 0,
+        sway: 0.02,
+        size: 1,
+        gap: 0.1,
+        newPhoto: { grow: "$growTo", hold: "$growHold", maxAtOnce: 2, push: 1 },
+      },
     },
   },
   {
