@@ -1,26 +1,23 @@
 "use client";
 
-import { MoreHorizontalIcon, PlusIcon, SearchIcon } from "lucide-react";
+import type { ColumnFiltersState } from "@tanstack/react-table";
+import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { addHost, deleteEvent, hostInviteLink, openEvent, provisionEvent, renameEvent, renameOrganization, setEventEnabled, type HostAdded } from "@/app/admin/actions";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Field, FieldDescription, FieldGroup, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { authClient } from "@/lib/auth-client";
 import type { Role } from "@/lib/auth";
-import { cn } from "@/lib/utils";
 import { EventsTable, type EventActions } from "./events-table";
+import { OrgsTable, type OrgActions } from "./orgs-table";
 import { InviteDialog, type ShownInvite } from "./invite-dialog";
 
 export type EventSummary = {
@@ -80,7 +77,7 @@ export function EventsManager({
   const [pending, start] = useTransition();
   const [tab, setTab] = useState("events");
   const [focusOrg, setFocusOrg] = useState<string | null>(null);
-  const [orgQuery, setOrgQuery] = useState("");
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [invite, setInvite] = useState<ShownInvite | null>(null);
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -125,7 +122,6 @@ export function EventsManager({
         setDeleting(e);
       },
       showOrg: (id) => {
-        setOrgQuery("");
         setFocusOrg(id);
         setTab("orgs");
       },
@@ -133,10 +129,35 @@ export function EventsManager({
     [router],
   );
 
-  useEffect(() => {
-    if (tab !== "orgs" || !focusOrg) return;
-    document.getElementById(`org-${focusOrg}`)?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [tab, focusOrg]);
+  const orgActions = useMemo<OrgActions>(
+    () => ({
+      newEvent: (o) => {
+        setForm({ ...emptyForm, organizationId: o.id });
+        setSlugTouched(false);
+        setCreating(true);
+      },
+      addHost: (o) => {
+        setHostForm({ name: "", email: "" });
+        setHostFor(o);
+      },
+      rename: (o) => {
+        setOrgName(o.name);
+        setRenamingOrg(o);
+      },
+      inviteLink: (o, u) =>
+        start(async () => {
+          const r = await hostInviteLink(u.id, o.id);
+          if (!r.ok || !r.data) return void toast.error(r.ok ? "Try again." : r.error);
+          setInvite({ ...r.data, who: u.name, event: o.name });
+        }),
+      showEvents: (orgId) => {
+        setColumnFilters([{ id: "organization", value: orgId }]);
+        setFocusOrg(null);
+        setTab("events");
+      },
+    }),
+    [],
+  );
 
   const newEventIn = (orgId: string) => {
     setForm({ ...emptyForm, organizationId: orgId });
@@ -144,10 +165,6 @@ export function EventsManager({
     setCreating(true);
   };
 
-  const shownOrgs = orgs.filter((o) => {
-    const q = orgQuery.trim().toLowerCase();
-    return !q || o.name.toLowerCase().includes(q) || o.team.some((t) => t.name.toLowerCase().includes(q) || t.email.toLowerCase().includes(q));
-  });
   const newOrg = form.organizationId === NEW_ORG;
 
   return (
@@ -187,93 +204,11 @@ export function EventsManager({
         </TabsList>
 
         <TabsContent value="events" className="mt-3">
-          <EventsTable events={events} orgs={orgs} host={host} openId={me.open} actingAs={me.actingAs} pending={pending} actions={actions} />
+          <EventsTable columnFilters={columnFilters} setColumnFilters={setColumnFilters} events={events} orgs={orgs} host={host} openId={me.open} actingAs={me.actingAs} pending={pending} actions={actions} />
         </TabsContent>
 
-        <TabsContent value="orgs" className="mt-3 flex flex-col gap-3">
-          <InputGroup className="sm:max-w-xs">
-            <InputGroupAddon>
-              <SearchIcon />
-            </InputGroupAddon>
-            <InputGroupInput aria-label="Search organizations" placeholder="Search organizations or people" value={orgQuery} onChange={(e) => setOrgQuery(e.target.value)} />
-          </InputGroup>
-          {shownOrgs.length === 0 && <p className="py-8 text-center text-sm text-muted-foreground">No organizations match.</p>}
-          {shownOrgs.map((o) => (
-            <Card key={o.id} id={`org-${o.id}`} className={cn("scroll-mt-4", focusOrg === o.id && "ring-2 ring-primary")}>
-              <CardHeader>
-                <CardTitle className="flex flex-wrap items-center gap-2">
-                  {o.name}
-                  {o.mine && <Badge variant="secondary">Yours</Badge>}
-                </CardTitle>
-                <CardDescription>
-                  {o.events === 1 ? "1 event" : `${o.events} events`}
-                  {" · "}
-                  {o.team.length === 1 ? "1 person" : `${o.team.length} people`}
-                  {" · "}created {new Date(o.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}
-                </CardDescription>
-                <CardAction className="flex gap-1">
-                  <Button size="sm" variant="outline" onClick={() => newEventIn(o.id)}>
-                    <PlusIcon data-icon="inline-start" />
-                    Event
-                  </Button>
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <Button size="icon-sm" variant="ghost" aria-label={`More for ${o.name}`}>
-                        <MoreHorizontalIcon />
-                      </Button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          setHostForm({ name: "", email: "" });
-                          setHostFor(o);
-                        }}
-                      >
-                        Add a host
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() => {
-                          setOrgName(o.name);
-                          setRenamingOrg(o);
-                        }}
-                      >
-                        Rename
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </CardAction>
-              </CardHeader>
-              <CardContent>
-                <div className="flex flex-col divide-y rounded-md border">
-                  {o.team.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nobody on this team yet. Add a host.</p>}
-                  {o.team.map((u) => (
-                    <div key={u.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                      <div className="flex min-w-0 flex-col">
-                        <span className="truncate text-sm font-medium">{u.name}</span>
-                        <span className="truncate text-xs text-muted-foreground">
-                          {u.email} · <span className="capitalize">{u.role}</span>
-                        </span>
-                      </div>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={pending}
-                        onClick={() =>
-                          start(async () => {
-                            const r = await hostInviteLink(u.id, o.id);
-                            if (!r.ok || !r.data) return void toast.error(r.ok ? "Try again." : r.error);
-                            setInvite({ ...r.data, who: u.name, event: o.name });
-                          })
-                        }
-                      >
-                        New invite link
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+        <TabsContent value="orgs" className="mt-3">
+          <OrgsTable orgs={orgs} events={events} focus={focusOrg} pending={pending} actions={orgActions} />
         </TabsContent>
       </Tabs>
 

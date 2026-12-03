@@ -76,7 +76,12 @@ export function EventsTable({
   actingAs,
   pending,
   actions,
+  columnFilters,
+  setColumnFilters,
 }: {
+  /** lifted so the organizations tab can open this table filtered to one organization */
+  columnFilters: ColumnFiltersState;
+  setColumnFilters: React.Dispatch<React.SetStateAction<ColumnFiltersState>>;
   events: EventSummary[];
   orgs: OrgSummary[];
   host: string;
@@ -86,7 +91,6 @@ export function EventsTable({
   actions: EventActions;
 }) {
   const [globalFilter, setGlobalFilter] = useState("");
-  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
   const [sorting, setSorting] = useState<SortingState>([{ id: "createdAt", desc: true }]);
 
   const columns = useMemo<ColumnDef<EventSummary>[]>(
