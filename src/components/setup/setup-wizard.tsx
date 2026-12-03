@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { createWall } from "@/app/admin/actions";
+import { createWall } from "@/app/account/actions";
 import { finishSetup, setupEvent, setupGuests, setupLook, setupRules, type SetupRules } from "@/app/setup/actions";
 import { SwitchRow } from "@/components/admin/controls";
 import { Button } from "@/components/ui/button";
@@ -99,7 +99,7 @@ export function SetupWizard(props: Props) {
     start(async () => {
       const r = await finishSetup(skipped);
       if (!r.ok) return void toast.error(r.error);
-      router.replace("/admin");
+      router.replace("/account");
       router.refresh();
     });
 
@@ -531,10 +531,10 @@ export function SetupWizard(props: Props) {
           <CardContent>
             <ul className="flex flex-col divide-y rounded-lg border">
               {[
-                { icon: ImagesIcon, href: "/admin/photos", title: "Add your own photos", hint: "Photos you already have keep the wall busy before guests start sharing." },
-                { icon: PaletteIcon, href: "/admin/design", title: "Make the wall yours", hint: "Colors, fonts, your logo, and where the QR code sits." },
-                { icon: PrinterIcon, href: "/admin/qr-cards", title: "Print QR cards for the tables", hint: "So guests can share from their seat." },
-                { icon: UsersIcon, href: "/admin/team", title: "Invite helpers", hint: "Moderators can approve photos from their phone during the event." },
+                { icon: ImagesIcon, href: "/account/photos", title: "Add your own photos", hint: "Photos you already have keep the wall busy before guests start sharing." },
+                { icon: PaletteIcon, href: "/account/design", title: "Make the wall yours", hint: "Colors, fonts, your logo, and where the QR code sits." },
+                { icon: PrinterIcon, href: "/account/qr-cards", title: "Print QR cards for the tables", hint: "So guests can share from their seat." },
+                { icon: UsersIcon, href: "/account/team", title: "Invite helpers", hint: "Moderators can approve photos from their phone during the event." },
                 { icon: QrCodeIcon, href: props.guestLink, title: "Try the guest page yourself", hint: "Upload a test photo and watch it arrive.", external: true },
               ].map((i) => (
                 <li key={i.title}>

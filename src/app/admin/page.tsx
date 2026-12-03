@@ -1,133 +1,47 @@
-import { MonitorIcon } from "lucide-react";
-import Link from "next/link";
 import type { Metadata } from "next";
-import { ApprovalQueue } from "@/components/admin/approval-queue";
-import { LiveRefresh } from "@/components/admin/live-refresh";
-import { DownloadsPanel } from "@/components/admin/overview/downloads-panel";
-import { GuestLinkPanel } from "@/components/admin/overview/guest-link-panel";
-import { GettingStarted, type ChecklistItem } from "@/components/admin/overview/getting-started";
-import { WallsPanel } from "@/components/admin/overview/walls-panel";
-import { PageHeader } from "@/components/admin/page-header";
-import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { pendingItems, totalBytes, wallList } from "@/lib/admin-data";
-import { latestExports } from "@/lib/exports";
-import { serializeExport } from "@/lib/export-view";
-import { guestLinkUrl } from "@/lib/guest";
-import { counts } from "@/lib/photos";
-import { can, requirePage } from "@/lib/session";
-import { count, eq } from "drizzle-orm";
+import { asc, count, eq, max } from "drizzle-orm";
+import { EventsManager, type EventSummary } from "@/components/platform/events-manager";
 import { db } from "@/db";
-import { user } from "@/db/schema";
-import { getSettings } from "@/lib/settings";
-import { ago } from "@/lib/time";
-import { serverNow } from "@/lib/time";
+import { events, photos, settings, user, walls } from "@/db/schema";
+import type { Role } from "@/lib/auth";
+import { appUrl } from "@/lib/env";
+import { homeEvent } from "@/lib/events";
+import { requirePlatformPage } from "@/lib/session";
 
-export const metadata: Metadata = { title: "Overview" };
+export const metadata: Metadata = { title: "Events" };
+export const dynamic = "force-dynamic";
 
-export default async function Overview() {
-  const me = await requirePage("moderator");
-  const [c, pending, walls, s, link, ex, bytes] = await Promise.all([
-    counts(me.eventId),
-    pendingItems(me.eventId, 8),
-    wallList(me.eventId),
-    getSettings(me.eventId, ["guest", "manifest", "onboarding", "design"]),
-    guestLinkUrl(me.eventId),
-    latestExports(me.eventId),
-    totalBytes(me.eventId),
+/** Platform admin: every event on this deployment, and provisioning new ones. */
+export default async function PlatformPage() {
+  const me = await requirePlatformPage();
+  const [rows, people, photoCounts, wallStats, onboarding, home, own] = await Promise.all([
+    db.select().from(events).orderBy(asc(events.createdAt)),
+    db.select({ id: user.id, name: user.name, email: user.email, role: user.role, eventId: user.eventId }).from(user).orderBy(asc(user.createdAt)),
+    db.select({ eventId: photos.eventId, source: photos.source, n: count() }).from(photos).groupBy(photos.eventId, photos.source),
+    db.select({ eventId: walls.eventId, n: count(), lastSeen: max(walls.lastSeenAt) }).from(walls).groupBy(walls.eventId),
+    db.select({ eventId: settings.eventId, value: settings.value }).from(settings).where(eq(settings.key, "onboarding")),
+    homeEvent(),
+    db.query.user.findFirst({ where: eq(user.id, me.id), columns: { eventId: true } }),
   ]);
-  const checklist = me.role === "owner" && !s.onboarding.checklistHidden ? await gettingStarted(me.eventId, { c, walls, s, link }) : null;
-  const isAdmin = can(me, "admin");
-  const oldest = pending[0]?.createdAt;
-  const stats = [
-    { label: "Roster photos", value: c.roster, note: "Uploaded by admins, in file-name order" },
-    { label: "Guest photos on the wall", value: c.guestApproved, note: c.removed ? `${c.removed} taken down` : "Approved and in rotation" },
-    { label: "Waiting for approval", value: c.pending, note: oldest ? `Oldest ${ago(oldest)}` : "All caught up" },
-    { label: "Playlist version", value: `v${s.manifest.version}`, note: `${c.inRotation} photos in rotation` },
-  ];
-  return (
-    <div className="flex flex-col gap-6">
-      <LiveRefresh on={["queue", "walls", "exports", "manifest"]} />
-      <PageHeader title="Overview" description="Everything the wall is showing right now, and what needs you.">
-        <Button asChild variant="outline">
-          <Link href="/wall" target="_blank">
-            <MonitorIcon data-icon="inline-start" />
-            Open wall display
-          </Link>
-        </Button>
-        <Button asChild>
-          <Link href="/admin/photos">Review {c.pending} pending</Link>
-        </Button>
-      </PageHeader>
-
-      {checklist && checklist.some((i) => !i.done) && <GettingStarted items={checklist} />}
-
-      <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {stats.map((st) => (
-          <Card key={st.label} className="gap-1 py-4">
-            <CardHeader className="px-4">
-              <CardDescription>{st.label}</CardDescription>
-              <CardTitle className="text-3xl tabular-nums">{st.value}</CardTitle>
-              <CardDescription className="text-xs">{st.note}</CardDescription>
-            </CardHeader>
-          </Card>
-        ))}
-      </section>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Waiting for approval</CardTitle>
-          <CardDescription>Approved photos land on the wall within seconds, and the guest gets a countdown.</CardDescription>
-          <CardAction>
-            <Button asChild variant="outline" size="sm">
-              <Link href="/admin/photos">Open queue</Link>
-            </Button>
-          </CardAction>
-        </CardHeader>
-        <div className="px-6">
-          <ApprovalQueue items={pending} compact />
-        </div>
-      </Card>
-
-      <div className="grid gap-6 xl:grid-cols-2">
-        <WallsPanel
-          canEdit={isAdmin}
-          walls={walls.map((w) => ({ id: w.id, name: w.name, primary: w.primary, lastSeenAt: w.lastSeenAt?.getTime() ?? null, status: w.status ?? null }))}
-          manifestVersion={s.manifest.version}
-          now={serverNow()}
-        />
-        <GuestLinkPanel url={link} open={s.guest.open} canEdit={isAdmin} />
-      </div>
-
-      {isAdmin && (
-        <DownloadsPanel
-          zip={ex.zip ? serializeExport(ex.zip) : null}
-          mp4={ex.mp4 ? serializeExport(ex.mp4) : null}
-          counts={{ guests: c.guestApproved, roster: c.roster, hidden: c.rejected + c.removed }}
-          bytes={bytes}
-        />
-      )}
-    </div>
-  );
-}
-
-async function gettingStarted(
-  eventId: string,
-  d: { c: Awaited<ReturnType<typeof counts>>; walls: Awaited<ReturnType<typeof wallList>>; s: { design: { publishedVersion: number }; onboarding: { skipped: boolean } }; link: string },
-): Promise<ChecklistItem[]> {
-  const [team] = await db.select({ n: count() }).from(user).where(eq(user.eventId, eventId));
-  return [
-    { id: "roster", title: "Add your own photos", hint: "Keeps the wall busy before guests start sharing.", href: "/admin/photos", done: d.c.roster > 0 },
-    // the setup's first step publishes once (the title); a publish after that means they used the editor
-    {
-      id: "design",
-      title: "Make the wall yours",
-      hint: "Colors, fonts, your logo and the QR code.",
-      href: "/admin/design",
-      done: d.s.design.publishedVersion > (d.s.onboarding.skipped ? 1 : 2),
-    },
-    { id: "wall", title: "Pair the big screen", hint: "Open /wall on the screen and type its key.", href: "/admin/walls", done: d.walls.some((w) => !!w.lastSeenAt) },
-    { id: "test", title: "Share a test photo", hint: "Scan your own QR code and watch it arrive.", href: d.link, external: true, done: d.c.guestApproved + d.c.pending + d.c.rejected > 0 },
-    { id: "team", title: "Invite a helper", hint: "Moderators approve photos from their phone.", href: "/admin/team", done: (team?.n ?? 0) > 1 },
-  ];
+  const list: EventSummary[] = rows.map((e) => {
+    const pc = photoCounts.filter((p) => p.eventId === e.id);
+    const ws = wallStats.find((w) => w.eventId === e.id);
+    const ob = onboarding.find((o) => o.eventId === e.id)?.value as { completedAt?: string | null } | undefined;
+    return {
+      id: e.id,
+      name: e.name,
+      slug: e.slug,
+      createdAt: e.createdAt.getTime(),
+      disabled: !!e.disabledAt,
+      home: home?.id === e.id,
+      mine: own?.eventId === e.id,
+      setUp: !!ob?.completedAt,
+      guestPhotos: pc.find((p) => p.source === "guest")?.n ?? 0,
+      rosterPhotos: pc.find((p) => p.source === "roster")?.n ?? 0,
+      walls: ws?.n ?? 0,
+      lastWallSeen: ws?.lastSeen ? new Date(ws.lastSeen).getTime() : null,
+      team: people.filter((p) => p.eventId === e.id).map((p) => ({ id: p.id, name: p.name, email: p.email, role: p.role as Role })),
+    };
+  });
+  return <EventsManager events={list} me={{ name: me.name, actingAs: me.actingAs ? me.eventId : null }} appUrl={appUrl()} />;
 }

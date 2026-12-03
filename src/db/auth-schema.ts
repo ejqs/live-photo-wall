@@ -15,7 +15,7 @@ export const user = pgTable("user", {
   role: text("role").default("moderator").notNull(),
   /** The event (one party, wedding, etc.) this person works on. Null only for a platform admin without their own event. */
   eventId: text("event_id"),
-  /** Can create and manage events on /platform. */
+  /** Can create and manage events on /admin. */
   platformAdmin: boolean("platform_admin").default(false).notNull(),
 });
 

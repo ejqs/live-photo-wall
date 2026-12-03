@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { openEvent } from "@/app/platform/actions";
+import { openEvent } from "@/app/admin/actions";
 import { Button } from "@/components/ui/button";
 
 /** Shown while a platform admin has someone else's event open. */
@@ -22,7 +22,7 @@ export function ActingAsBar({ eventName }: { eventName: string }) {
         onClick={() =>
           start(async () => {
             await openEvent(null);
-            router.push("/platform");
+            router.push("/admin");
             router.refresh();
           })
         }

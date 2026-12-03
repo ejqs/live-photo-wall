@@ -3,7 +3,7 @@
 import { CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { createWall, deleteWall, forceResync, newWallKey, updateWall } from "@/app/admin/actions";
+import { createWall, deleteWall, forceResync, newWallKey, updateWall } from "@/app/account/actions";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
