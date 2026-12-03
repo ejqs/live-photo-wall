@@ -20,7 +20,7 @@ async function run<T>(fn: (me: Scoped) => Promise<T>): Promise<Result<T>> {
   try {
     const me = await requireRole("owner");
     const data = await fn(me);
-    revalidatePath("/admin", "layout");
+    revalidatePath("/account", "layout");
     return { ok: true, data };
   } catch (e) {
     if (e instanceof HttpError) return { ok: false, error: e.message };

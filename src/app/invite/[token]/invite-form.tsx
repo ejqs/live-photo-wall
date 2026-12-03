@@ -41,7 +41,7 @@ export function InviteForm(props: { token: string; name: string; email: string; 
           start(async () => {
             const r = await acceptInviteAction(props.token, password);
             if (r.error) return setError(r.error);
-            router.replace("/admin");
+            router.replace("/account");
             router.refresh();
           });
         }}

@@ -90,3 +90,113 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* ---- Product page (src/components/public/product-landing.tsx) ---- */
+/* Subtle motion for the product page. Everything here is off when the visitor asks for reduced motion. */
+
+.mp-rise {
+  animation: mp-rise 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+@keyframes mp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The little wall in the hero: abstract tiles, and every so often a new "photo" glides into one. */
+.mp-wall {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #e9e7e3;
+  box-shadow: 0 24px 48px -32px rgb(47 46 43 / 0.35);
+}
+
+.mp-tile {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--a);
+}
+
+.mp-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--b);
+  opacity: 0;
+  animation: mp-arrive 9s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
+  animation-delay: var(--delay, 0s);
+}
+
+.mp-still::after {
+  display: none;
+}
+
+/* whiten, then the new photo slides down with a slight tilt and settles, holds, then hands back */
+@keyframes mp-arrive {
+  0%,
+  8% {
+    opacity: 0;
+    background: #fff;
+    transform: none;
+  }
+  12% {
+    opacity: 0.9;
+    background: #fff;
+    transform: none;
+  }
+  14% {
+    opacity: 1;
+    background: var(--b);
+    transform: translateY(-60%) rotate(-2deg) scale(1.03);
+  }
+  26% {
+    opacity: 1;
+    transform: translateY(0) rotate(0) scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: none;
+  }
+  92%,
+  100% {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+.mp-float {
+  animation: mp-float 6s ease-in-out infinite;
+}
+
+@keyframes mp-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+  .mp-rise,
+  .mp-tile::after,
+  .mp-float {
+    animation: none;
+  }
+}

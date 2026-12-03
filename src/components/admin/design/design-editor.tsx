@@ -3,7 +3,7 @@
 import { ArrowDownIcon, ArrowUpIcon, BlendIcon, EyeIcon, EyeOffIcon, ImageIcon, QrCodeIcon, ShieldIcon, SquareIcon, Trash2Icon, TypeIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useTransition, type PointerEvent as ReactPointerEvent } from "react";
 import { toast } from "sonner";
-import { deleteAsset, publishDesign, saveDesignDraft } from "@/app/admin/actions";
+import { deleteAsset, publishDesign, saveDesignDraft } from "@/app/account/actions";
 import { AssetUpload, FONT_ACCEPT, IMAGE_ACCEPT } from "@/components/admin/asset-upload";
 import { ColorRow, isHex, SliderRow, SwitchRow } from "@/components/admin/controls";
 import { Badge } from "@/components/ui/badge";

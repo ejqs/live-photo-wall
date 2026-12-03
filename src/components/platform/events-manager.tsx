@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { addHost, provisionEvent, deleteEvent, hostInviteLink, openEvent, renameEvent, setEventEnabled } from "@/app/platform/actions";
+import { addHost, provisionEvent, deleteEvent, hostInviteLink, openEvent, renameEvent, setEventEnabled } from "@/app/admin/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -80,7 +80,7 @@ export function EventsManager({ events, me, appUrl }: { events: EventSummary[]; 
     start(async () => {
       const r = await openEvent(p.mine ? null : p.id);
       if (!r.ok) return void toast.error(r.error);
-      router.push("/admin");
+      router.push("/account");
       router.refresh();
     });
 
@@ -88,7 +88,7 @@ export function EventsManager({ events, me, appUrl }: { events: EventSummary[]; 
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <p className="text-sm text-muted-foreground">Live Photo Wall · platform admin</p>
+          <p className="text-sm text-muted-foreground">Live Photo Wall · admin</p>
           <h1 className="text-2xl font-bold tracking-tight">Events</h1>
           <p className="text-sm text-muted-foreground">
             Each event gets its own photos, walls, guest link, settings and team. Hosts only ever see their own event.
@@ -96,7 +96,7 @@ export function EventsManager({ events, me, appUrl }: { events: EventSummary[]; 
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="ghost" asChild>
-            <Link href="/admin">Back to admin</Link>
+            <Link href="/account">Back to my event</Link>
           </Button>
           <Button
             variant="ghost"
@@ -130,7 +130,7 @@ export function EventsManager({ events, me, appUrl }: { events: EventSummary[]; 
               {p.name}
               {p.mine && <Badge variant="secondary">Your event</Badge>}
               {p.home && <Badge variant="outline">Home page</Badge>}
-              {me.actingAs === p.id && <Badge>Open in admin</Badge>}
+              {me.actingAs === p.id && <Badge>Open now</Badge>}
               {p.disabled ? <Badge variant="destructive">Off</Badge> : !p.setUp && <Badge variant="outline">Not set up yet</Badge>}
             </CardTitle>
             <CardDescription>
@@ -142,7 +142,7 @@ export function EventsManager({ events, me, appUrl }: { events: EventSummary[]; 
             </CardDescription>
             <CardAction className="flex gap-1">
               <Button size="sm" variant="outline" disabled={pending} onClick={() => open(p)}>
-                Open admin
+                Open event
               </Button>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>

@@ -1,7 +1,9 @@
 import "server-only";
 import { and, asc, eq, isNull } from "drizzle-orm";
+import { headers } from "next/headers";
 import { db } from "@/db";
 import { events } from "@/db/schema";
+import { appUrl } from "./env";
 import { currentLinkSlug, publicBaseUrl } from "./guest";
 import { HttpError } from "./session";
 import { DEFAULTS, setSetting } from "./settings";
@@ -45,6 +47,33 @@ export async function homeEvent(): Promise<EventRow | null> {
   return (await db.query.events.findFirst({ where: isNull(events.disabledAt), orderBy: asc(events.createdAt) })) ?? null;
 }
 
+/**
+ * Hosts that show the product page at "/" instead of the home event: the app's own host
+ * (BETTER_AUTH_URL) plus any listed in PRODUCT_HOSTS. Every other host (an event's own domain, an
+ * older address) keeps showing the home event at the root, so links shared before stay as they were.
+ */
+export function productHosts(): Set<string> {
+  const list = [appUrl(), ...(process.env.PRODUCT_HOSTS ?? "").split(",")];
+  const hosts = new Set<string>();
+  for (const raw of list) {
+    const v = raw.trim().toLowerCase();
+    if (!v) continue;
+    try {
+      hosts.add(new URL(v.includes("://") ? v : `https://${v}`).host);
+    } catch {
+      // ignore a malformed entry
+    }
+  }
+  return hosts;
+}
+
+/** Whether this request came in on a host that shows the product page at "/". */
+export async function isProductHostRequest(): Promise<boolean> {
+  const h = await headers();
+  const host = (h.get("x-forwarded-host") ?? h.get("host") ?? "").split(",")[0].trim().toLowerCase();
+  return !!host && productHosts().has(host);
+}
+
 /** A free slug based on `wanted` ("event", "event-2", ...). */
 export async function freeSlug(wanted: string) {
   const base = slugify(wanted).slice(0, 36).replace(/-+$/g, "") || "event";
@@ -71,9 +100,13 @@ export async function createEvent(input: { name: string; slug?: string | null; b
   return ev;
 }
 
-/** Where an event's public page lives: the root of the domain for the home event, /e/<slug> for the others. */
+/**
+ * Where an event's public page lives: the root of the domain for the home event (unless that domain
+ * shows the product page), /e/<slug> for the others.
+ */
 export async function eventPageUrl(eventId: string): Promise<string> {
   const [ev, home, base] = await Promise.all([eventById(eventId), homeEvent(), publicBaseUrl(eventId)]);
-  if (!ev || home?.id === ev.id) return base;
+  if (!ev) return base;
+  if (home?.id === ev.id && !productHosts().has(new URL(base).host)) return base;
   return `${base}/e/${ev.slug}`;
 }

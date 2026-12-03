@@ -8,7 +8,7 @@ import { getSettings } from "@/lib/settings";
 
 export const metadata: Metadata = { title: "Photos" };
 
-export default async function PhotosPage({ searchParams }: PageProps<"/admin/photos">) {
+export default async function PhotosPage({ searchParams }: PageProps<"/account/photos">) {
   const me = await requirePage("moderator");
   const sp = await searchParams;
   const [pending, rows, s] = await Promise.all([pendingItems(me.eventId), photoRows(me.eventId), getSettings(me.eventId, ["guest", "playlist", "manifest"])]);

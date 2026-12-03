@@ -7,13 +7,13 @@ export const HELP: HelpPage[] = [
     title: "Getting started",
     summary: "From an empty app to a wall playing photos.",
     body: `
-1. **Name your event** on [Event settings](/admin/settings) and set when it ends. The end time starts the photo retention countdown.
-2. **Upload the roster** on [Photos](/admin/photos). These are the photos you prepared. They go on the wall right away, no review.
-3. **Make the design** on [Design](/admin/design): your title, any PNG overlays, your fonts and the guest QR. Publish when it looks right.
-4. **Pick the motion** on [Motion & timing](/admin/motion). Start from a preset, then adjust.
-5. **Add a wall** on [Walls](/admin/walls). Open the wall's link on the computer that drives the display, or type its key at \`/wall\`.
-6. **Check the guest page** on [Guest page](/admin/guest), scan the QR with your phone, and send yourself a test photo.
-7. **Add helpers** on [Team](/admin/team) as moderators so they can approve photos from their phones. Send them the invite link: they choose their own password.
+1. **Name your event** on [Event settings](/account/settings) and set when it ends. The end time starts the photo retention countdown.
+2. **Upload the roster** on [Photos](/account/photos). These are the photos you prepared. They go on the wall right away, no review.
+3. **Make the design** on [Design](/account/design): your title, any PNG overlays, your fonts and the guest QR. Publish when it looks right.
+4. **Pick the motion** on [Motion & timing](/account/motion). Start from a preset, then adjust.
+5. **Add a wall** on [Walls](/account/walls). Open the wall's link on the computer that drives the display, or type its key at \`/wall\`.
+6. **Check the guest page** on [Guest page](/account/guest), scan the QR with your phone, and send yourself a test photo.
+7. **Add helpers** on [Team](/account/team) as moderators so they can approve photos from their phones. Send them the invite link: they choose their own password.
 
 The day before, let every wall run for a while with the internet on. Each wall downloads all photos so it keeps playing if the venue Wi-Fi drops.
 `,
@@ -25,7 +25,7 @@ The day before, let every wall run for a while with the internet on. Each wall d
     body: `
 A wall is any browser in full screen. For an LED wall, that's the computer connected to the LED processor (usually over HDMI).
 
-**Pairing.** On the wall computer, open \`/wall\` and type the wall's six-letter key, or open the link from the [Walls](/admin/walls) page directly. The key is remembered, so after a restart the wall opens itself again.
+**Pairing.** On the wall computer, open \`/wall\` and type the wall's six-letter key, or open the link from the [Walls](/account/walls) page directly. The key is remembered, so after a restart the wall opens itself again.
 
 **Full screen.** Press **F**. In Chrome you can also install the wall as an app (the install icon in the address bar) so it opens without browser bars. Press **S** to show or hide the status badge.
 
@@ -47,7 +47,7 @@ A wall is any browser in full screen. For an LED wall, that's the computer conne
     body: `
 **Roster** photos are uploaded by the team and go on the wall immediately. Upload the same file twice and it is only stored once.
 
-**Guest** photos arrive through the QR. They wait in the queue on [Photos](/admin/photos) (and on the Overview) until someone approves them. Moderators can approve from a phone.
+**Guest** photos arrive through the QR. They wait in the queue on [Photos](/account/photos) (and on the Overview) until someone approves them. Moderators can approve from a phone.
 
 - **Approve** puts the photo in rotation. On the primary wall it jumps the queue and the guest gets a countdown.
 - **Reject** hides it. The guest isn't told it was rejected; their page just shows it as not on the wall.
@@ -101,14 +101,14 @@ The full instructions are below for reference.
     title: "After the event",
     summary: "Download everything, the video, retention.",
     body: `
-On the [Overview](/admin):
+On the [Overview](/account):
 
 - **Download all photos** makes a zip of full-size photos in folders, with a captions.csv. The link lasts 7 days.
 - **Download the wall as a video** renders an MP4 of the wall playing your photos, frame by frame on the server. It needs the worker service (see the README). Rendering takes a while; you can leave the page.
 
-Close uploads on the [Guest page](/admin/guest) settings when you're done. The landing page switches to its after-the-event text at the end time.
+Close uploads on the [Guest page](/account/guest) settings when you're done. The landing page switches to its after-the-event text at the end time.
 
-**Retention.** Guest photo files are deleted the number of days after the event set on [Event settings](/admin/settings). Download the zip before then.
+**Retention.** Guest photo files are deleted the number of days after the event set on [Event settings](/account/settings). Download the zip before then.
 `,
   },
   {

@@ -3,7 +3,7 @@
 import { CopyIcon, DownloadIcon, ExternalLinkIcon, PlusIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
-import { saveMotion } from "@/app/admin/actions";
+import { saveMotion } from "@/app/account/actions";
 import { SliderRow, SwitchRow } from "@/components/admin/controls";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";

@@ -10,15 +10,15 @@ import { cn } from "@/lib/utils";
 import type { Me } from "@/lib/session";
 
 const ITEMS: { href: string; label: string; min: Me["role"] }[] = [
-  { href: "/admin", label: "Overview", min: "moderator" },
-  { href: "/admin/photos", label: "Photos", min: "moderator" },
-  { href: "/admin/design", label: "Design", min: "admin" },
-  { href: "/admin/motion", label: "Motion & timing", min: "admin" },
-  { href: "/admin/guest", label: "Guest page", min: "admin" },
-  { href: "/admin/walls", label: "Walls", min: "admin" },
-  { href: "/admin/landing", label: "Landing page", min: "admin" },
-  { href: "/admin/team", label: "Team", min: "owner" },
-  { href: "/admin/settings", label: "Event settings", min: "admin" },
+  { href: "/account", label: "Overview", min: "moderator" },
+  { href: "/account/photos", label: "Photos", min: "moderator" },
+  { href: "/account/design", label: "Design", min: "admin" },
+  { href: "/account/motion", label: "Motion & timing", min: "admin" },
+  { href: "/account/guest", label: "Guest page", min: "admin" },
+  { href: "/account/walls", label: "Walls", min: "admin" },
+  { href: "/account/landing", label: "Landing page", min: "admin" },
+  { href: "/account/team", label: "Team", min: "owner" },
+  { href: "/account/settings", label: "Event settings", min: "admin" },
 ];
 const RANK = { moderator: 1, admin: 2, owner: 3 } as const;
 
@@ -43,7 +43,7 @@ export function AdminNav({ me, eventName, pending: initialPending }: { me: Me; e
     return () => es.close();
   }, []);
 
-  const active = (href: string) => (href === "/admin" ? path === "/admin" : path.startsWith(href));
+  const active = (href: string) => (href === "/account" ? path === "/account" : path.startsWith(href));
   return (
     <nav aria-label="Admin" className="print:hidden flex shrink-0 flex-col gap-1 border-b bg-background px-3.5 py-4 md:sticky md:top-0 md:h-dvh md:w-60 md:border-r md:border-b-0 md:py-5">
       <div className="flex flex-col px-2 pb-4">
@@ -61,18 +61,18 @@ export function AdminNav({ me, eventName, pending: initialPending }: { me: Me; e
             )}
           >
             {i.label}
-            {i.href === "/admin/photos" && pending > 0 && <Badge>{pending}</Badge>}
+            {i.href === "/account/photos" && pending > 0 && <Badge>{pending}</Badge>}
           </Link>
         ))}
       </div>
       <div className="hidden grow md:block" />
       <div className="flex gap-1 md:flex-col">
         {me.platformAdmin && (
-          <Link href="/platform" className="rounded-md px-2.5 py-2 text-sm hover:bg-accent">
+          <Link href="/admin" className="rounded-md px-2.5 py-2 text-sm hover:bg-accent">
             All events
           </Link>
         )}
-        <Link href="/admin/help" className={cn("rounded-md px-2.5 py-2 text-sm hover:bg-accent", active("/admin/help") && "bg-accent font-semibold")}>
+        <Link href="/account/help" className={cn("rounded-md px-2.5 py-2 text-sm hover:bg-accent", active("/account/help") && "bg-accent font-semibold")}>
           Help &amp; docs
         </Link>
         <div className="flex items-center justify-between gap-2 px-2.5 pt-3">
