@@ -116,9 +116,10 @@
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
   padding: 6px;
-  border-radius: 18px;
-  background: #18181b;
-  box-shadow: 0 30px 60px -30px rgb(24 24 27 / 0.45);
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #e9e7e3;
+  box-shadow: 0 24px 48px -32px rgb(47 46 43 / 0.35);
 }
 
 .mp-tile {
@@ -191,26 +192,11 @@
   }
 }
 
-.mp-card {
-  transition:
-    transform 200ms ease,
-    box-shadow 200ms ease;
-}
-
-.mp-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 12px 28px -18px rgb(24 24 27 / 0.35);
-}
 
 @media (prefers-reduced-motion: reduce) {
   .mp-rise,
   .mp-tile::after,
   .mp-float {
     animation: none;
-  }
-  .mp-card,
-  .mp-card:hover {
-    transition: none;
-    transform: none;
   }
 }
