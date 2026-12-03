@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import localFont from "next/font/local";
 import Link from "next/link";
+import { HeroDemo, HeroSteps } from "@/components/public/hero-demo";
 import { ArrowRightIcon, ImagesIcon, MailIcon, MonitorPlayIcon, PaletteIcon, QrCodeIcon, ShieldCheckIcon, WifiOffIcon, type LucideIcon } from "lucide-react";
 
 /** Allo by Josh Puckett, SIL Open Font License 1.1 (see src/app/fonts/allo/OFL.txt). Loaded on this page only. */
@@ -48,45 +49,7 @@ const FEATURES: Feature[] = [
   },
 ];
 
-/** Soft color pairs standing in for photos on the hero wall. `b` is the photo that glides in; no `b` means the tile stays put. */
-const TILES: { a: string; b?: string; delay?: number }[] = [
-  { a: "linear-gradient(160deg,#e9e4da,#b3c0ad)" },
-  { a: "linear-gradient(160deg,#d9e0d5,#c9bfae)", b: "linear-gradient(160deg,#cdb8ac,#dcd8e4)", delay: 0.5 },
-  { a: "linear-gradient(160deg,#d8dee6,#bcb5ca)" },
-  { a: "linear-gradient(160deg,#e6dcd6,#d6c9a3)" },
-  { a: "linear-gradient(160deg,#ece6d4,#cdb8ac)", b: "linear-gradient(160deg,#c9bfae,#dcd8e4)", delay: 6.5 },
-  { a: "linear-gradient(160deg,#dcd8e4,#b2bfcd)" },
-  { a: "linear-gradient(160deg,#d8dee6,#d6c9a3)", b: "linear-gradient(160deg,#cdb8ac,#e6dcd6)", delay: 3.5 },
-  { a: "linear-gradient(160deg,#e6dcd6,#cdb8ac)" },
-  { a: "linear-gradient(160deg,#ece6d4,#b2bfcd)" },
-  { a: "linear-gradient(160deg,#dcd8e4,#b3c0ad)", b: "linear-gradient(160deg,#c9bfae,#e6dcd6)", delay: 2 },
-  { a: "linear-gradient(160deg,#e9e4da,#c9bfae)" },
-  { a: "linear-gradient(160deg,#d9e0d5,#bcb5ca)" },
-  { a: "linear-gradient(160deg,#ece6d4,#b3c0ad)" },
-  { a: "linear-gradient(160deg,#dcd8e4,#c9bfae)" },
-  { a: "linear-gradient(160deg,#e9e4da,#bcb5ca)" },
-  { a: "linear-gradient(160deg,#d9e0d5,#d6c9a3)", b: "linear-gradient(160deg,#b3c0ad,#e6dcd6)", delay: 5 },
-  { a: "linear-gradient(160deg,#d8dee6,#cdb8ac)" },
-  { a: "linear-gradient(160deg,#e6dcd6,#b2bfcd)", b: "linear-gradient(160deg,#cdb8ac,#d9e0d5)", delay: 8 },
-];
-
 const rise = (ms: number) => ({ "--delay": `${ms}ms` }) as CSSProperties;
-
-function MiniWall() {
-  return (
-    <div aria-hidden="true" className="mp-float">
-      <div className="mp-wall">
-        {TILES.map((t, i) => (
-          <div
-            key={i}
-            className={t.b ? "mp-tile" : "mp-tile mp-still"}
-            style={{ "--a": t.a, "--b": t.b ?? t.a, "--delay": `${t.delay ?? 0}s` } as CSSProperties}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
 
 /** The product page shown at the root of the app's own domain: what it is, what it does, how to reach us. */
 export function ProductLanding({ contactEmail }: { contactEmail: string | null }) {
@@ -100,27 +63,35 @@ export function ProductLanding({ contactEmail }: { contactEmail: string | null }
           </Link>
         </header>
 
-        <section className="flex flex-col items-center pt-16 pb-10 text-center sm:pt-24">
-          <h1 className="mp-rise max-w-3xl text-5xl leading-[1.04] font-[750] tracking-tight sm:text-7xl" style={rise(0)}>
-            Your guests&apos; photos, live on the big screen.
-          </h1>
-          <p className="mp-rise mt-6 max-w-xl text-lg text-[#6b6a66] sm:text-xl" style={rise(100)}>
-            {PRODUCT_NAME} is a live photo wall for events. Guests share from their phones, and the photos glide onto the screen as the night goes on.
-          </p>
-          <div className="mp-rise mt-8 flex flex-wrap justify-center gap-3" style={rise(200)}>
-            <a href="#contact" className="inline-flex items-center gap-2 rounded-lg bg-[#2f2e2b] px-5 py-3 font-medium text-white transition-colors hover:bg-[#4a4844]">
-              Get in touch
-              <ArrowRightIcon aria-hidden="true" className="size-4" />
-            </a>
-            <a href="#features" className="inline-flex items-center rounded-lg px-5 py-3 font-medium text-[#6b6a66] transition-colors hover:bg-[#efede9] hover:text-[#2f2e2b]">
-              See features
-            </a>
+        <section className="grid items-center gap-x-12 gap-y-12 pt-12 pb-10 text-center sm:pt-20 lg:grid-cols-[minmax(0,5fr)_minmax(0,8fr)] lg:gap-x-10 lg:pt-16 lg:text-left xl:-mr-20">
+          <div className="flex flex-col items-center lg:items-start">
+            <h1 className="mp-rise max-w-3xl text-5xl leading-[1.04] font-[750] tracking-tight sm:text-7xl lg:text-6xl" style={rise(0)}>
+              Your guests&apos; photos, live on the big screen.
+            </h1>
+            <p className="mp-rise mt-6 max-w-xl text-lg text-[#6b6a66] sm:text-xl" style={rise(100)}>
+              {PRODUCT_NAME} is a live photo wall for events. Guests scan a code, share a photo from their phone, and it appears on the screen in seconds.
+            </p>
+            <div className="mp-rise mt-8 flex flex-wrap justify-center gap-3" style={rise(200)}>
+              <a href="#contact" className="inline-flex items-center gap-2 rounded-lg bg-[#2f2e2b] px-5 py-3 font-medium text-white transition-colors hover:bg-[#4a4844]">
+                Get in touch
+                <ArrowRightIcon aria-hidden="true" className="size-4" />
+              </a>
+              <a href="#features" className="inline-flex items-center rounded-lg px-5 py-3 font-medium text-[#6b6a66] transition-colors hover:bg-[#efede9] hover:text-[#2f2e2b]">
+                See features
+              </a>
+            </div>
+          </div>
+          <div className="mp-rise mx-auto w-full max-w-3xl" style={rise(300)}>
+            <HeroDemo />
           </div>
         </section>
 
-        <div className="mp-rise mx-auto w-full max-w-3xl pb-16 sm:pb-24" style={rise(300)}>
-          <MiniWall />
-        </div>
+        <section aria-labelledby="how" className="mp-rise pb-16 sm:pb-24 lg:pt-6" style={rise(400)}>
+          <h2 id="how" className="sr-only">
+            How it works
+          </h2>
+          <HeroSteps />
+        </section>
 
         <section aria-labelledby="features" className="border-t border-[#e9e7e3] py-16">
           <h2 id="features" className="scroll-mt-6 text-3xl font-[700] tracking-tight sm:text-4xl">
