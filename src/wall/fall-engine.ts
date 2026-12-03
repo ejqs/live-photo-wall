@@ -318,7 +318,9 @@ export class FallEngine implements EngineView {
       for (const c of lane.cards) {
         if (c.claimed || c.a - this.ext(c) / 2 <= len + this.base * 0.1) continue;
         const back = Math.min(...lane.cards.filter((o) => o !== c).map((o) => o.a - this.ext(o) / 2));
-        this.assign(c, this.take(this.allReady()));
+        // let go of its photo first, so a wall with few photos can show that same photo again here
+        c.photoId = null;
+        this.assign(c, this.take());
         this.dressCard(c);
         c.a = back - this.gap() - this.ext(c) / 2;
         c.ox = 0;
@@ -604,27 +606,26 @@ export class FallEngine implements EngineView {
 
   // ---------- rotation ----------
 
-  /** Next photo for a card: the rotation, skipping what's on screen and guest photos still waiting for their debut. */
-  private take(allowRepeat = true): string | null {
+  /**
+   * Next photo for a card: the rotation, skipping what's on screen and guest photos still waiting for their debut.
+   * A photo is never on two cards at once. With fewer photos than cards, the rest stay empty and show as gaps
+   * in the flow, instead of the same face filling the wall.
+   */
+  private take(): string | null {
     const n = this.order.length;
     if (!n) return null;
     const shown = new Set(this.shownIds());
     const waiting = new Set(this.priority);
-    let fallback: string | null = null;
     for (let k = 0; k < n; k++) {
       const i = (this.next + k) % n;
       const id = this.order[i];
       if (!this.ready.has(id) || waiting.has(id)) continue;
-      if (shown.has(id)) {
-        fallback ??= id;
-        continue;
-      }
+      if (shown.has(id)) continue;
       this.next = (i + 1) % n;
       if (this.next === 0 && this.orderMode === "random") this.reshuffle();
       return id;
     }
-    // fewer photos than cards: repeats are fine
-    return allowRepeat ? fallback : null;
+    return null;
   }
 
   private buildOrder(list: WallPhoto[]): string[] {
@@ -728,7 +729,7 @@ export class FallEngine implements EngineView {
         el.append(img);
         this.layer.append(el);
         const c: Card = { el, img, lane, photoId: null, w: 0, h: 0, a: 0, jc: 0, sway: 0, size: 1, rot: 0, phase: this.rng() * Math.PI * 2, ox: 0, oy: 0, claimed: false };
-        this.assign(c, this.take(this.allReady()));
+        this.assign(c, this.take());
         this.dressCard(c);
         c.a = a + this.ext(c) / 2;
         a += this.ext(c) + this.gap();
@@ -753,16 +754,11 @@ export class FallEngine implements EngineView {
     }
   }
 
-  private allReady() {
-    return this.order.every((id) => this.ready.has(id));
-  }
-
   private fillEmpty() {
     let changed = false;
     for (const c of this.cards) {
       if (c.photoId || c.claimed) continue;
-      // while photos are still downloading, only distinct ones; repeats once everything is ready
-      const id = this.take(this.allReady());
+      const id = this.take();
       if (!id) break;
       this.assign(c, id);
       this.dressCard(c);
