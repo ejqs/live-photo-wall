@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_SLIDERS,
+  FALLING_PHOTOS,
   TEMPLATES,
   WHITEN_AND_DROP,
   checkEffect,
@@ -85,5 +86,43 @@ describe("planSwap", () => {
     const s = resolveScheduler(WHITEN_AND_DROP, { ...DEFAULT_SLIDERS, swapEvery: 2 }, {});
     expect(s.every).toBe(2);
     expect(s.pick).toBe("oldest-half-random");
+  });
+});
+
+describe("layout effects", () => {
+  const base = { format: "wallmotion/1", name: "x" };
+
+  it("accepts the built-in falling photos and the layout templates", () => {
+    expect(checkEffect(JSON.stringify(FALLING_PHOTOS, null, 2))).toMatchObject({ ok: true });
+    const flows = TEMPLATES.filter((t) => t.doc.layout);
+    expect(flows.length).toBeGreaterThanOrEqual(2);
+    for (const t of flows) {
+      const r = checkEffect(JSON.stringify(t.doc));
+      expect(r).toMatchObject({ ok: true });
+      if (r.ok) expect(r.summary).toMatch(/layout/);
+    }
+  });
+
+  it("lets a layout effect skip the timeline", () => {
+    const r = checkEffect({ ...base, layout: { type: "flow", direction: "up" } });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.doc.timeline).toEqual([]);
+    expect(checkEffect({ ...base }).ok).toBe(false);
+  });
+
+  it("uses the falling sliders and lane variables in expressions", () => {
+    const r = checkEffect({ ...base, layout: { type: "flow", speed: "$fallSpeed * (1 + $lane / $lanes)", tilt: "$fallTilt", newPhoto: { grow: "$growTo", hold: "$growHold" } } });
+    expect(r.ok).toBe(true);
+  });
+
+  it("rejects bad layout keys, directions and out-of-range values", () => {
+    const bad = (layout: unknown) => checkEffect({ ...base, layout }).ok;
+    expect(bad({ type: "grid" })).toBe(false);
+    expect(bad({ type: "flow", direction: "sideways" })).toBe(false);
+    expect(bad({ type: "flow", wobble: 1 })).toBe(false);
+    expect(bad({ type: "flow", speed: 50 })).toBe(false);
+    expect(bad({ type: "flow", newPhoto: { grow: 20 } })).toBe(false);
+    expect(bad({ type: "flow", newPhoto: { maxAtOnce: "$nope" } })).toBe(false);
+    expect(checkEffect({ ...base, params: { lane: { default: 1, min: 0, max: 2 } }, layout: { type: "flow" } }).ok).toBe(false);
   });
 });

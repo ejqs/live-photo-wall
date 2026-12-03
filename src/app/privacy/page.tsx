@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { ContactLine, LegalPage } from "@/components/public/legal-page";
 import { PRODUCT_NAME } from "@/components/public/product-landing";
+import { UMAMI_WEBSITE_ID } from "@/components/umami";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: { absolute: `Privacy · ${PRODUCT_NAME}` }, robots: { index: true, follow: true } };
@@ -45,7 +46,16 @@ export default function PrivacyPage() {
       <h2>What we don&apos;t do</h2>
       <ul>
         <li>We don&apos;t sell your data or use it for advertising.</li>
-        <li>We don&apos;t use analytics or tracking cookies.</li>
+        {UMAMI_WEBSITE_ID ? (
+          <li>
+            We don&apos;t use tracking cookies. We count page visits with Umami, a privacy-friendly analytics tool. It sees which pages are opened
+            and broad details like country, browser and device type, but sets no cookies, stores no personal data and doesn&apos;t follow you
+            across sites. The big-screen wall isn&apos;t counted, and visits from browsers with
+            &quot;Do Not Track&quot; turned on aren&apos;t counted either.
+          </li>
+        ) : (
+          <li>We don&apos;t use analytics or tracking cookies.</li>
+        )}
       </ul>
 
       <h2>Where it is stored</h2>

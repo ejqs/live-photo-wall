@@ -110,93 +110,479 @@
   }
 }
 
-/* The little wall in the hero: abstract tiles, and every so often a new "photo" glides into one. */
-.mp-wall {
-  display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 6px;
-  padding: 6px;
-  border-radius: 14px;
-  background: #ffffff;
-  border: 1px solid #e9e7e3;
-  box-shadow: 0 24px 48px -32px rgb(47 46 43 / 0.35);
+/*
+ * Hero demo: a phone scans the QR on the big screen, the guest adds a photo, and it flies onto the wall.
+ * Every part runs on the same 12 s clock, so the keyframe percentages line up:
+ *   0-26% scan the QR  ·  28-50% add a photo  ·  48-66% it flies over and lands  ·  66-92% it shows  ·  92-100% reset.
+ * Sizes are in cqw (1% of the demo's width) so the whole scene scales as one picture.
+ * Base styles (no animation) are the still frame shown with reduced motion: the photo on the wall, the phone on the guest page.
+ */
+.mp-demo {
+  --mp-t: 12s;
+  container-type: inline-size;
+  position: relative;
+  aspect-ratio: 100 / 50;
+  font-size: 1.2cqw;
+  line-height: 1.2;
+  user-select: none;
 }
 
-.mp-tile {
+.mp-demo * {
+  animation-duration: var(--mp-t);
+  animation-iteration-count: infinite;
+  animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.mp-screen {
+  position: absolute;
+  left: 25cqw;
+  top: 2cqw;
+  width: 71cqw;
+  padding: 1cqw;
+  border-radius: 1.4cqw;
+  background: #2f2e2b;
+  box-shadow: 0 3cqw 5cqw -3.5cqw rgb(47 46 43 / 0.45);
+}
+
+.mp-display {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 0.5cqw;
+  aspect-ratio: 16 / 9;
+  padding: 0.5cqw;
+  border-radius: 0.5cqw;
+  background: #fbfaf8;
+}
+
+.mp-cell {
   position: relative;
-  aspect-ratio: 1;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: 0.5cqw;
   background: var(--a);
 }
 
-.mp-tile::after {
-  content: "";
+.mp-cell-white {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
-  background: var(--b);
+  background: #fff;
+  animation-name: mp-cell-white;
+}
+
+.mp-qr-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4cqw;
+  background: #fff;
+  border: 1px solid #e9e7e3;
+  font-size: 0.85cqw;
+  font-weight: 600;
+  color: #6b6a66;
+  animation-name: mp-qr-pulse;
+}
+
+.mp-qr {
+  width: 6.4cqw;
+  height: 6.4cqw;
+}
+
+.mp-stand {
+  position: absolute;
+  left: 57.5cqw;
+  top: 42.6cqw;
+  width: 6cqw;
+  height: 3.6cqw;
+  background: linear-gradient(#d9d6d0, #e9e7e3);
+}
+
+.mp-stand::after {
+  content: "";
+  position: absolute;
+  left: -4cqw;
+  bottom: -0.6cqw;
+  width: 14cqw;
+  height: 1cqw;
+  border-radius: 0.5cqw;
+  background: #e2dfda;
+}
+
+/* the phone */
+.mp-phone {
+  position: absolute;
+  left: 5cqw;
+  top: 12.5cqw;
+  width: 17.5cqw;
+  height: 35cqw;
+  padding: 0.8cqw;
+  border-radius: 2.8cqw;
+  background: #2f2e2b;
+  box-shadow: 0 3cqw 5cqw -3cqw rgb(47 46 43 / 0.55);
+  z-index: 1;
+}
+
+.mp-phone-screen {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 2cqw;
+  background: #fbfaf8;
+}
+
+.mp-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.mp-cam {
+  background: radial-gradient(circle at 50% 40%, #55524c, #34332f 70%);
   opacity: 0;
-  animation: mp-arrive 9s cubic-bezier(0.2, 0.7, 0.2, 1) infinite;
-  animation-delay: var(--delay, 0s);
+  animation-name: mp-cam;
 }
 
-.mp-still::after {
-  display: none;
+.mp-cam-frame {
+  position: absolute;
+  left: 2.95cqw;
+  top: 8.5cqw;
+  width: 10cqw;
+  height: 10cqw;
+  display: grid;
+  place-items: center;
+  --c: rgb(255 255 255 / 0.9);
+  background:
+    linear-gradient(var(--c), var(--c)) top left / 2.2cqw 0.3cqw no-repeat,
+    linear-gradient(var(--c), var(--c)) top left / 0.3cqw 2.2cqw no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 2.2cqw 0.3cqw no-repeat,
+    linear-gradient(var(--c), var(--c)) top right / 0.3cqw 2.2cqw no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 2.2cqw 0.3cqw no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom left / 0.3cqw 2.2cqw no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 2.2cqw 0.3cqw no-repeat,
+    linear-gradient(var(--c), var(--c)) bottom right / 0.3cqw 2.2cqw no-repeat;
 }
 
-/* whiten, then the new photo slides down with a slight tilt and settles, holds, then hands back */
-@keyframes mp-arrive {
-  0%,
-  8% {
+.mp-cam-qr {
+  width: 7cqw;
+  height: 7cqw;
+  border-radius: 0.3cqw;
+  opacity: 0.92;
+  transform: rotate(-4deg);
+}
+
+.mp-scan {
+  position: absolute;
+  left: 0.8cqw;
+  right: 0.8cqw;
+  top: 50%;
+  height: 0.25cqw;
+  border-radius: 1cqw;
+  background: #e8c9a8;
+  box-shadow: 0 0 1cqw #e8c9a8;
+  opacity: 0;
+  animation-name: mp-scan;
+}
+
+.mp-cam-pill {
+  position: absolute;
+  left: 50%;
+  top: 22cqw;
+  translate: -50% 0;
+  white-space: nowrap;
+  padding: 0.6cqw 1.1cqw;
+  border-radius: 2cqw;
+  background: #fff;
+  color: #2f2e2b;
+  font-size: 1.05cqw;
+  font-weight: 600;
+  opacity: 0;
+  animation-name: mp-cam-pill;
+}
+
+.mp-guest {
+  animation-name: mp-guest;
+}
+
+.mp-guest-title {
+  position: absolute;
+  left: 1.4cqw;
+  top: 1.9cqw;
+  font-size: 1.35cqw;
+  font-weight: 700;
+}
+
+.mp-pick {
+  position: absolute;
+  left: 1.4cqw;
+  top: 4.2cqw;
+  width: 13.1cqw;
+  height: 11.5cqw;
+  display: grid;
+  place-items: center;
+  border: 0.15cqw dashed #cfccc6;
+  border-radius: 0.8cqw;
+  color: #a8a6a1;
+}
+
+.mp-pick-icon {
+  width: 3cqw;
+  height: 3cqw;
+}
+
+.mp-pick-photo {
+  position: absolute;
+  inset: -0.15cqw;
+  overflow: hidden;
+  border-radius: 0.8cqw;
+  animation-name: mp-pick;
+}
+
+.mp-photo {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(170deg, #e8d6c3, #dcd8e4 70%);
+}
+
+.mp-field {
+  position: absolute;
+  left: 1.4cqw;
+  top: 16.9cqw;
+  width: 13.1cqw;
+  height: 2.7cqw;
+  display: flex;
+  align-items: center;
+  padding: 0 0.8cqw;
+  border: 0.12cqw solid #e2dfda;
+  border-radius: 0.6cqw;
+  background: #fff;
+  font-size: 1.1cqw;
+}
+
+.mp-type {
+  display: inline-block;
+  animation-name: mp-type;
+  animation-timing-function: steps(3, end);
+}
+
+.mp-button {
+  position: absolute;
+  left: 1.4cqw;
+  top: 20.4cqw;
+  width: 13.1cqw;
+  height: 2.9cqw;
+  display: grid;
+  place-items: center;
+  border-radius: 0.6cqw;
+  background: #2f2e2b;
+  color: #fff;
+  font-size: 1.1cqw;
+  font-weight: 600;
+  animation-name: mp-press;
+}
+
+.mp-sent {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6cqw;
+  text-align: center;
+  opacity: 0;
+  animation-name: mp-sent;
+}
+
+.mp-sent-check {
+  width: 4.4cqw;
+  height: 4.4cqw;
+  padding: 1cqw;
+  border-radius: 50%;
+  background: #e4eadf;
+  color: #5d7358;
+}
+
+.mp-sent-title {
+  font-size: 1.5cqw;
+  font-weight: 700;
+}
+
+.mp-sent-body {
+  font-size: 1.05cqw;
+  color: #6b6a66;
+}
+
+/* the guest photo travelling to the wall; at rest it sits in the wall cell */
+.mp-flyer {
+  position: absolute;
+  left: 49.33cqw;
+  top: 16.27cqw;
+  width: 10.92cqw;
+  height: 12.27cqw;
+  overflow: hidden;
+  border-radius: 0.5cqw;
+  z-index: 2;
+  box-shadow: 0 0.4cqw 1.2cqw -0.3cqw rgb(47 46 43 / 0.35);
+  animation-name: mp-fly;
+}
+
+.mp-label {
+  position: absolute;
+  left: 0.6cqw;
+  bottom: 0.6cqw;
+  padding: 0.25cqw 0.6cqw;
+  border-radius: 0.4cqw;
+  background: rgb(255 255 255 / 0.92);
+  font-size: 0.95cqw;
+  font-weight: 600;
+  animation-name: mp-label;
+}
+
+/* the three steps under the picture light up in turn */
+.mp-step-num {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  border: 1px solid #d9d6d0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #8a6f5a;
+}
+
+.mp-step {
+  animation-duration: 12s;
+  animation-iteration-count: infinite;
+  animation-timing-function: ease-in-out;
+}
+.mp-step-1 {
+  animation-name: mp-step-1;
+}
+.mp-step-2 {
+  animation-name: mp-step-2;
+}
+.mp-step-3 {
+  animation-name: mp-step-3;
+}
+
+@keyframes mp-step-1 {
+  0%, 24%, 100% { opacity: 1; }
+  28%, 96% { opacity: 0.4; }
+}
+@keyframes mp-step-2 {
+  0%, 24%, 54%, 100% { opacity: 0.4; }
+  28%, 50% { opacity: 1; }
+}
+@keyframes mp-step-3 {
+  0%, 50%, 96%, 100% { opacity: 0.4; }
+  54%, 92% { opacity: 1; }
+}
+
+@keyframes mp-qr-pulse {
+  0%, 2%, 24%, 100% { box-shadow: 0 0 0 0 rgb(138 111 90 / 0); }
+  8%, 18% { box-shadow: 0 0 0 0.5cqw rgb(138 111 90 / 0.35); }
+  13% { box-shadow: 0 0 0 0.9cqw rgb(138 111 90 / 0.15); }
+}
+
+@keyframes mp-cam {
+  0%, 24%, 99%, 100% { opacity: 1; }
+  28%, 96% { opacity: 0; }
+}
+
+@keyframes mp-scan {
+  0%, 3% { opacity: 0; top: 20%; }
+  5% { opacity: 1; top: 20%; }
+  11% { top: 78%; }
+  17% { opacity: 1; top: 20%; }
+  19%, 100% { opacity: 0; top: 20%; }
+}
+
+@keyframes mp-cam-pill {
+  0%, 18%, 28%, 100% { opacity: 0; transform: translateY(0.6cqw); }
+  21%, 25% { opacity: 1; transform: none; }
+}
+
+@keyframes mp-guest {
+  0%, 24%, 54%, 100% { opacity: 0; }
+  28%, 50% { opacity: 1; }
+}
+
+@keyframes mp-pick {
+  0%, 31% { opacity: 0; transform: scale(0.92); }
+  35%, 100% { opacity: 1; transform: none; }
+}
+
+@keyframes mp-type {
+  0%, 37% { clip-path: inset(0 100% 0 0); }
+  42%, 100% { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes mp-press {
+  0%, 44%, 48%, 100% { transform: none; background: #2f2e2b; }
+  46% { transform: scale(0.94); background: #4a4844; }
+}
+
+@keyframes mp-sent {
+  0%, 51%, 96%, 100% { opacity: 0; transform: scale(0.96); }
+  55%, 92% { opacity: 1; transform: none; }
+}
+
+@keyframes mp-cell-white {
+  0%, 55%, 98%, 100% { opacity: 0; }
+  59%, 94% { opacity: 1; }
+}
+
+@keyframes mp-fly {
+  0%, 47% {
     opacity: 0;
-    background: #fff;
+    left: 7.2cqw; top: 17.5cqw; width: 13.1cqw; height: 11.5cqw;
+    transform: none;
+    box-shadow: 0 0 0 0 rgb(47 46 43 / 0);
+  }
+  48% {
+    opacity: 1;
+    left: 7.2cqw; top: 17.5cqw; width: 13.1cqw; height: 11.5cqw;
     transform: none;
   }
-  12% {
-    opacity: 0.9;
-    background: #fff;
+  51% {
+    left: 7.6cqw; top: 15.8cqw; width: 13.1cqw; height: 11.5cqw;
+    transform: rotate(-3deg) scale(1.04);
+    box-shadow: 0 1.5cqw 3cqw -1cqw rgb(47 46 43 / 0.45);
+  }
+  57% {
+    left: 30cqw; top: 3cqw; width: 12cqw; height: 12cqw;
+    transform: rotate(-5deg) scale(1.05);
+  }
+  62% {
+    left: 49.33cqw; top: 11.5cqw; width: 10.92cqw; height: 12.27cqw;
+    transform: rotate(-2deg) scale(1.03);
+  }
+  66%, 92% {
+    opacity: 1;
+    left: 49.33cqw; top: 16.27cqw; width: 10.92cqw; height: 12.27cqw;
+    transform: none;
+    box-shadow: 0 0.4cqw 1.2cqw -0.3cqw rgb(47 46 43 / 0.35);
+  }
+  96% {
+    opacity: 0;
+    left: 49.33cqw; top: 16.27cqw; width: 10.92cqw; height: 12.27cqw;
     transform: none;
   }
-  14% {
-    opacity: 1;
-    background: var(--b);
-    transform: translateY(-60%) rotate(-2deg) scale(1.03);
-  }
-  26% {
-    opacity: 1;
-    transform: translateY(0) rotate(0) scale(1);
-  }
-  80% {
-    opacity: 1;
-    transform: none;
-  }
-  92%,
   100% {
     opacity: 0;
+    left: 7.2cqw; top: 17.5cqw; width: 13.1cqw; height: 11.5cqw;
     transform: none;
   }
 }
 
-.mp-float {
-  animation: mp-float 6s ease-in-out infinite;
+@keyframes mp-label {
+  0%, 64%, 93%, 100% { opacity: 0; transform: translateY(0.4cqw); }
+  68%, 90% { opacity: 1; transform: none; }
 }
-
-@keyframes mp-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-6px);
-  }
-}
-
 
 @media (prefers-reduced-motion: reduce) {
   .mp-rise,
-  .mp-tile::after,
-  .mp-float {
+  .mp-demo *,
+  .mp-step {
     animation: none;
   }
 }
