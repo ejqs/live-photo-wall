@@ -63,8 +63,8 @@ export function can(me: Pick<Me, "role"> | null, min: Role) {
 
 /** Where someone lands after signing in. */
 export function homeFor(me: Me): string {
-  if (me.eventId && me.eventActive) return "/admin";
-  if (me.platformAdmin) return "/platform";
+  if (me.eventId && me.eventActive) return "/account";
+  if (me.platformAdmin) return "/admin";
   return "/sign-in";
 }
 
@@ -72,16 +72,16 @@ export function homeFor(me: Me): string {
 export async function requirePage(min: Role = "moderator"): Promise<Scoped> {
   const me = await getMe();
   if (!me) redirect("/sign-in");
-  if (!me.eventId || !me.eventActive) redirect(me.platformAdmin ? "/platform" : "/sign-in");
-  if (!can(me, min)) redirect("/admin");
+  if (!me.eventId || !me.eventActive) redirect(me.platformAdmin ? "/admin" : "/sign-in");
+  if (!can(me, min)) redirect("/account");
   return me as Scoped;
 }
 
-/** For /platform pages. */
+/** For /admin pages. */
 export async function requirePlatformPage(): Promise<Me> {
   const me = await getMe();
   if (!me) redirect("/sign-in");
-  if (!me.platformAdmin) redirect("/admin");
+  if (!me.platformAdmin) redirect("/account");
   return me;
 }
 

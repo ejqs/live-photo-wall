@@ -3,7 +3,7 @@
 import { Trash2Icon } from "lucide-react";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { deleteAsset, saveGuestSettings } from "@/app/admin/actions";
+import { deleteAsset, saveGuestSettings } from "@/app/account/actions";
 import { AssetUpload, IMAGE_ACCEPT } from "@/components/admin/asset-upload";
 import { ColorRow, isHex, SliderRow, SwitchRow } from "@/components/admin/controls";
 import { GuestApp } from "@/components/guest/guest-app";

@@ -1,623 +1,177 @@
 "use server";
 
-import crypto from "node:crypto";
-import { and, eq, inArray, isNull, ne } from "drizzle-orm";
+import { and, eq, isNotNull } from "drizzle-orm";
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { assets, events, exportsTable, guestLinks, photos, user, walls } from "@/db/schema";
-import type { Role } from "@/lib/auth";
-import { publish } from "@/lib/bus";
-import { newSlug } from "@/lib/guest";
-import { createInvite } from "@/lib/invites";
-import { decide, deletePhoto, putBack, removeFromWall, reopen, setCaption } from "@/lib/photos";
-import { createAccount, HttpError, requireRole, setPassword, type Scoped } from "@/lib/session";
-import {
-  DEFAULT_FALL,
-  bumpManifest,
-  getSetting,
-  setSetting,
-  updateSetting,
-  type Design,
-  type EventSettings,
-  type GuestPageSettings,
-  type LandingSettings,
-  type MotionSettings,
-  type PlaylistSettings,
-} from "@/lib/settings";
-import { storage } from "@/lib/storage";
-import { checkEffect } from "@/wallmotion";
+import { assets, events, exportsTable, photos, user } from "@/db/schema";
+import { appUrl } from "@/lib/env";
+import { createEvent, SLUG_RE } from "@/lib/events";
+import { createInvite, type InviteLink } from "@/lib/invites";
+import { keys, storage } from "@/lib/storage";
+import { ACT_AS_COOKIE, createAccount, HttpError, requirePlatformAdmin, type Me } from "@/lib/session";
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
 
-async function run<T>(min: Role, fn: (me: Scoped) => Promise<T>, paths: string[] = []): Promise<Result<T>> {
+async function run<T>(fn: (me: Me) => Promise<T>): Promise<Result<T>> {
   try {
-    const me = await requireRole(min);
+    const me = await requirePlatformAdmin();
     const data = await fn(me);
-    for (const p of paths) revalidatePath(p);
+    revalidatePath("/admin");
     return { ok: true, data };
   } catch (e) {
     if (e instanceof HttpError) return { ok: false, error: e.message };
+    if (e instanceof z.ZodError) return { ok: false, error: e.issues[0]?.message ?? "Check the form." };
     console.error(e);
     return { ok: false, error: "Something went wrong. Try again." };
   }
 }
 
-const Ids = z.array(z.string().uuid()).min(1).max(500);
-
-// ---------------- photos ----------------
-
-export async function approvePhotos(ids: string[]) {
-  return run("moderator", async (me) => (await decide(me.eventId, Ids.parse(ids), "approved", me.email)).length, ["/admin", "/admin/photos"]);
-}
-
-export async function rejectPhotos(ids: string[]) {
-  return run("moderator", async (me) => (await decide(me.eventId, Ids.parse(ids), "rejected", me.email)).length, ["/admin", "/admin/photos"]);
-}
-
-export async function approveAllPending() {
-  return run(
-    "moderator",
-    async (me) => {
-      const rows = await db
-        .select({ id: photos.id })
-        .from(photos)
-        .where(and(eq(photos.eventId, me.eventId), eq(photos.status, "pending")))
-        .limit(500);
-      return (await decide(me.eventId, rows.map((r) => r.id), "approved", me.email)).length;
-    },
-    ["/admin", "/admin/photos"],
-  );
-}
-
-export async function undoDecision(id: string) {
-  return run("moderator", async (me) => void (await reopen(me.eventId, z.string().uuid().parse(id))), ["/admin/photos"]);
-}
-
-export async function takeOffWall(id: string) {
-  return run("moderator", async (me) => void (await removeFromWall(me.eventId, z.string().uuid().parse(id), me.email)), ["/admin/photos"]);
-}
-
-export async function putBackOnWall(id: string) {
-  return run("moderator", async (me) => void (await putBack(me.eventId, z.string().uuid().parse(id))), ["/admin/photos"]);
-}
-
-export async function editCaption(id: string, caption: string) {
-  return run("moderator", async (me) => void (await setCaption(me.eventId, z.string().uuid().parse(id), z.string().max(140).parse(caption))), ["/admin/photos"]);
-}
-
-export async function deleteRosterPhotos(ids: string[]) {
-  return run(
-    "admin",
-    async (me) => {
-      const list = await db
-        .select()
-        .from(photos)
-        .where(and(eq(photos.eventId, me.eventId), inArray(photos.id, Ids.parse(ids)), eq(photos.source, "roster")));
-      for (const p of list) await deletePhoto(me.eventId, p.id);
-      return list.length;
-    },
-    ["/admin/photos"],
-  );
-}
-
-export async function setPlaylist(input: PlaylistSettings) {
-  return run(
-    "admin",
-    async (me) => {
-      const v = z
-        .object({ order: z.enum(["filename", "random", "guests-first"]), fastLaneHold: z.number().min(0).max(120), fastLaneLead: z.number().min(1).max(15) })
-        .parse(input);
-      await setSetting(me.eventId, "playlist", v);
-      await bumpManifest(me.eventId);
-    },
-    ["/admin/photos"],
-  );
-}
-
-// ---------------- guest link + guest page ----------------
-
-export async function rotateGuestLink(graceMinutes = 30) {
-  return run(
-    "admin",
-    async (me) => {
-      const grace = new Date(Date.now() + Math.max(0, Math.min(24 * 60, graceMinutes)) * 60_000);
-      await db
-        .update(guestLinks)
-        .set({ expiresAt: grace })
-        .where(and(eq(guestLinks.eventId, me.eventId), isNull(guestLinks.expiresAt)));
-      const slug = newSlug();
-      await db.insert(guestLinks).values({ slug, eventId: me.eventId });
-      await bumpManifest(me.eventId);
-      return slug;
-    },
-    ["/admin", "/admin/guest"],
-  );
-}
-
-const Hex = z.string().regex(/^#[0-9a-fA-F]{6}$/);
-
-export async function saveGuestSettings(input: GuestPageSettings) {
-  return run(
-    "admin",
-    async (me) => {
-      const v = z
-        .object({
-          open: z.boolean(),
-          library: z.boolean(),
-          camera: z.boolean(),
-          captionRequired: z.boolean(),
-          gallery: z.boolean(),
-          countdown: z.boolean(),
-          autoApprove: z.boolean(),
-          perGuest: z.number().int().min(1).max(100),
-          headline: z.string().trim().min(1).max(80),
-          intro: z.string().trim().max(400),
-          buttonColor: Hex,
-          showLogos: z.boolean(),
-          logoPosition: z.enum(["bottom", "top"]),
-          logoAssetIds: z.array(z.string().uuid()).max(3),
-          header: z.enum(["strip", "image"]),
-          headerAssetId: z.string().uuid().nullable(),
-        })
-        .parse(input);
-      if (!v.library && !v.camera) throw new HttpError(400, "Turn on at least one way to add photos.");
-      await setSetting(me.eventId, "guest", v);
-    },
-    ["/admin/guest"],
-  );
-}
-
-export async function setUploadsOpen(open: boolean) {
-  return run("admin", async (me) => void (await updateSetting(me.eventId, "guest", (g) => ({ ...g, open: !!open }))), ["/admin", "/admin/guest"]);
-}
-
-// ---------------- event + landing ----------------
-
-export async function saveEventSettings(input: EventSettings) {
-  return run(
-    "admin",
-    async (me) => {
-      const v = z
-        .object({
-          name: z.string().trim().min(1).max(80),
-          endsAt: z.string().datetime({ offset: true }).nullable(),
-          retentionDays: z.number().int().min(1).max(3650),
-          publicUrl: z.string().trim().url().max(200).nullable().or(z.literal("").transform(() => null)),
-        })
-        .parse(input);
-      await setSetting(me.eventId, "event", { ...v, publicUrl: v.publicUrl ? v.publicUrl.replace(/\/+$/, "") : null });
-      await db.update(events).set({ name: v.name }).where(eq(events.id, me.eventId));
-      await bumpManifest(me.eventId);
-    },
-    ["/admin", "/admin/settings"],
-  );
-}
-
-export async function saveLanding(input: LandingSettings) {
-  return run(
-    "admin",
-    async (me) => {
-      const v = z
-        .object({
-          published: z.boolean(),
-          introDuring: z.string().trim().max(400),
-          introAfter: z.string().trim().max(400),
-          liveStrip: z.boolean(),
-          galleryLink: z.boolean(),
-          showVideo: z.boolean(),
-        })
-        .parse(input);
-      await setSetting(me.eventId, "landing", v);
-    },
-    ["/admin/landing", "/", "/e/[slug]"],
-  );
-}
-
-// ---------------- design ----------------
-
-const Layer = z.discriminatedUnion("type", [
-  z.object({
-    id: z.string().max(40),
-    name: z.string().max(60),
-    hidden: z.boolean().optional(),
-    protect: z.boolean().optional(),
-    type: z.literal("text"),
-    text: z.string().max(300),
-    font: z.string().max(60),
-    size: z.number().min(0.5).max(60),
-    letterSpacing: z.number().min(-0.2).max(1),
-    weight: z.number().int().min(100).max(900),
-    color: Hex,
-    shadow: z.boolean(),
-    uppercase: z.boolean(),
-    align: z.enum(["left", "center", "right"]),
-    x: z.number().min(-20).max(120),
-    y: z.number().min(-20).max(120),
-  }),
-  z.object({
-    id: z.string().max(40),
-    name: z.string().max(60),
-    hidden: z.boolean().optional(),
-    protect: z.boolean().optional(),
-    type: z.literal("image"),
-    assetId: z.string().uuid().nullable(),
-    x: z.number().min(-50).max(150),
-    y: z.number().min(-50).max(150),
-    w: z.number().min(1).max(200),
-    opacity: z.number().min(0).max(1),
-  }),
-  z.object({
-    id: z.string().max(40),
-    name: z.string().max(60),
-    hidden: z.boolean().optional(),
-    protect: z.boolean().optional(),
-    type: z.literal("qr"),
-    x: z.number().min(0).max(100),
-    y: z.number().min(0).max(100),
-    size: z.number().min(8).max(80),
-    cell: z.boolean().optional(),
-    style: z.enum(["classic", "dots", "rounded"]),
-    logoAssetId: z.string().uuid().nullable(),
-    inverse: z.boolean(),
-    label: z.string().max(60),
-    cardColor: Hex,
-    textColor: Hex,
-  }),
-  z.object({
-    id: z.string().max(40),
-    name: z.string().max(60),
-    hidden: z.boolean().optional(),
-    protect: z.boolean().optional(),
-    type: z.literal("dim"),
-    amount: z.number().min(0).max(0.95),
-    mode: z.enum(["even", "bottom", "top", "center"]),
-  }),
-  z.object({
-    id: z.string().max(40),
-    name: z.string().max(60),
-    hidden: z.boolean().optional(),
-    protect: z.boolean().optional(),
-    type: z.literal("zone"),
-    x: z.number().min(0).max(100),
-    y: z.number().min(0).max(100),
-    w: z.number().min(1).max(100),
-    h: z.number().min(1).max(100),
-  }),
-  z.object({
-    id: z.string().max(40),
-    name: z.string().max(60),
-    hidden: z.boolean().optional(),
-    protect: z.boolean().optional(),
-    type: z.literal("gradient"),
-    kind: z.enum(["linear", "radial"]),
-    angle: z.number().min(0).max(360),
-    from: Hex,
-    fromOpacity: z.number().min(0).max(1),
-    to: Hex,
-    toOpacity: z.number().min(0).max(1),
-    start: z.number().min(0).max(100),
-    end: z.number().min(0).max(100),
-  }),
-]);
-const DesignSchema = z.object({ background: Hex, gap: z.number().min(0).max(3), radius: z.number().min(0).max(30), layers: z.array(Layer).max(30) });
-
-export async function saveDesignDraft(design: Design) {
-  return run("admin", async (me) => {
-    const d = DesignSchema.parse(design) as Design;
-    await updateSetting(me.eventId, "design", (cur) => ({ ...cur, draft: d }));
-  });
-}
-
-export async function publishDesign(design: Design) {
-  return run(
-    "admin",
-    async (me) => {
-      const d = DesignSchema.parse(design) as Design;
-      const next = await updateSetting(me.eventId, "design", (cur) => ({ draft: d, published: d, publishedVersion: cur.publishedVersion + 1, publishedAt: new Date().toISOString() }));
-      await bumpManifest(me.eventId);
-      return next.publishedVersion;
-    },
-    ["/admin/design"],
-  );
-}
-
-// ---------------- motion ----------------
-
-const Sliders = z.object({
-  swapEvery: z.number().min(0.1).max(60),
-  jitter: z.number().min(0).max(0.49),
-  maxChanging: z.number().min(0.01).max(1),
-  hold: z.number().min(0).max(120),
-  speed: z.number().min(0.1).max(5),
-  whiten: z.number().min(0).max(10),
-  emptyMin: z.number().min(0).max(10),
-  emptyMax: z.number().min(0).max(10),
-  slide: z.number().min(0.05).max(10),
-  slideFrom: z.number().min(0).max(3),
-  fadeIn: z.number().min(0).max(1),
-  tilt: z.number().min(0).max(45),
-  settle: z.number().min(0.5).max(2),
-  vary: z.number().min(0).max(0.9),
-  cols: z.number().int().min(1).max(24),
-  rows: z.number().int().min(1).max(16),
+const Host = z.object({
+  name: z.string().trim().min(1, "Add the host's name.").max(60),
+  email: z.email("Add the host's email.").max(200),
 });
 
-const Fall = z.object({
-  speed: z.number().min(0.2).max(4),
-  grow: z.number().min(1).max(5),
-  hold: z.number().min(1).max(60),
-  maxAtOnce: z.number().int().min(1).max(6),
-  tilt: z.number().min(0).max(15),
-  caption: z.boolean(),
-});
-
-export async function saveMotion(input: Omit<MotionSettings, "version">) {
-  return run(
-    "admin",
-    async (me) => {
-      const sliders = Sliders.parse(input.sliders);
-      const custom = z.array(z.object({ id: z.string().max(40), name: z.string().max(60), code: z.string().max(20000) })).max(30).parse(input.custom);
-      for (const c of custom) {
-        const r = checkEffect(c.code);
-        if (!r.ok) throw new HttpError(400, `"${c.name}" has a problem: ${r.errors[0].message}`);
-        c.name = r.doc.name;
-      }
-      const effectId = z.string().max(40).parse(input.effectId);
-      if (effectId !== "builtin" && !custom.some((c) => c.id === effectId)) throw new HttpError(400, "Pick an effect that exists.");
-      const params = z.record(z.string(), z.record(z.string(), z.number())).parse(input.params);
-      const cur = await getSetting(me.eventId, "motion");
-      const layout = z.enum(["grid", "fall"]).parse(input.layout ?? "grid");
-      const fall = Fall.parse(input.fall ?? DEFAULT_FALL);
-      const next: MotionSettings = { layout, fall, preset: String(input.preset).slice(0, 40), sliders, effectId, custom, params, version: cur.version + 1 };
-      await setSetting(me.eventId, "motion", next);
-      await bumpManifest(me.eventId);
-      return next.version;
-    },
-    ["/admin/motion"],
-  );
-}
-
-// ---------------- walls ----------------
-
-function wallKey() {
-  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-  return Array.from(crypto.randomBytes(6), (b) => alphabet[b % alphabet.length]).join("");
-}
-
-export async function createWall(name: string) {
-  return run(
-    "admin",
-    async (me) => {
-      const clean = z.string().trim().min(1).max(60).parse(name);
-      const existing = await db.select({ id: walls.id }).from(walls).where(eq(walls.eventId, me.eventId));
-      if (existing.length >= 10) throw new HttpError(400, "That's a lot of walls. Remove one first.");
-      const [w] = await db.insert(walls).values({ eventId: me.eventId, name: clean, key: wallKey(), primary: existing.length === 0 }).returning();
-      publish({ eventId: me.eventId, type: "walls" });
-      return w.key;
-    },
-    ["/admin", "/admin/walls"],
-  );
-}
-
-export async function updateWall(id: string, input: { name?: string; cols?: number | null; rows?: number | null; showQr?: boolean; primary?: boolean }) {
-  return run(
-    "admin",
-    async (me) => {
-      const v = z
-        .object({
-          name: z.string().trim().min(1).max(60).optional(),
-          cols: z.number().int().min(1).max(24).nullable().optional(),
-          rows: z.number().int().min(1).max(16).nullable().optional(),
-          showQr: z.boolean().optional(),
-          primary: z.boolean().optional(),
-        })
-        .parse(input);
-      const wid = z.string().uuid().parse(id);
-      const mine = and(eq(walls.eventId, me.eventId), eq(walls.id, wid));
-      if (!(await db.query.walls.findFirst({ where: mine, columns: { id: true } }))) throw new HttpError(404, "That wall is gone.");
-      if (v.primary) await db.update(walls).set({ primary: false }).where(and(eq(walls.eventId, me.eventId), ne(walls.id, wid)));
-      await db.update(walls).set(v).where(mine);
-      await bumpManifest(me.eventId);
-      publish({ eventId: me.eventId, type: "walls" });
-    },
-    ["/admin/walls"],
-  );
-}
-
-export async function newWallKey(id: string) {
-  return run(
-    "admin",
-    async (me) => {
-      const key = wallKey();
-      await db
-        .update(walls)
-        .set({ key })
-        .where(and(eq(walls.eventId, me.eventId), eq(walls.id, z.string().uuid().parse(id))));
-      publish({ eventId: me.eventId, type: "walls" });
-      return key;
-    },
-    ["/admin/walls"],
-  );
-}
-
-export async function deleteWall(id: string) {
-  return run(
-    "admin",
-    async (me) => {
-      await db.delete(walls).where(and(eq(walls.eventId, me.eventId), eq(walls.id, z.string().uuid().parse(id))));
-      publish({ eventId: me.eventId, type: "walls" });
-    },
-    ["/admin", "/admin/walls"],
-  );
-}
-
-export async function forceResync(id: string | null) {
-  return run(
-    "admin",
-    async (me) => {
-      const now = new Date();
-      if (id)
-        await db
-          .update(walls)
-          .set({ resyncAt: now })
-          .where(and(eq(walls.eventId, me.eventId), eq(walls.id, z.string().uuid().parse(id))));
-      else await db.update(walls).set({ resyncAt: now }).where(eq(walls.eventId, me.eventId));
-      await bumpManifest(me.eventId);
-      publish({ eventId: me.eventId, type: "resync", wallId: id });
-    },
-    ["/admin", "/admin/walls"],
-  );
-}
-
-// ---------------- assets ----------------
-
-export async function deleteAsset(id: string) {
-  return run(
-    "admin",
-    async (me) => {
-      const [a] = await db
-        .delete(assets)
-        .where(and(eq(assets.eventId, me.eventId), eq(assets.id, z.string().uuid().parse(id))))
-        .returning();
-      if (a) await storage().delete(a.key).catch(() => {});
-      await bumpManifest(me.eventId);
-    },
-    ["/admin/design", "/admin/guest"],
-  );
-}
-
-// ---------------- team ----------------
-
-/** Someone on this event's team (never a person from another event). */
-async function teamMember(eventId: string, userId: string) {
-  const u = await db.query.user.findFirst({ where: and(eq(user.id, z.string().max(60).parse(userId)), eq(user.eventId, eventId)) });
-  if (!u) throw new HttpError(404, "That person isn't on this team.");
-  return u;
+async function eventOrThrow(id: string) {
+  const ev = await db.query.events.findFirst({ where: eq(events.id, z.string().uuid().parse(id)) });
+  if (!ev) throw new HttpError(404, "That event is gone.");
+  return ev;
 }
 
 /**
- * Add someone to this event's team. With a password they can sign in at once; without one,
- * the answer holds an invite link they open to choose their own.
+ * Provision an event: a new, empty event plus an owner account for its host. The host gets an
+ * invite link (shown once) to choose their password; on first sign-in they go through onboarding.
  */
-export async function addTeamMember(input: { name: string; email: string; password?: string; role: Role }) {
-  return run(
-    "owner",
-    async (me) => {
-      const v = z
-        .object({
-          name: z.string().trim().min(1).max(60),
-          email: z.email().max(200),
-          password: z.string().max(256).optional().transform((p) => (p ? p : null)),
-          role: z.enum(["admin", "moderator"]),
-        })
-        .parse(input);
-      if (v.password && v.password.length < 10) throw new HttpError(400, "Use a password of at least 10 characters, or leave it empty to send an invite link.");
-      const created = await createAccount({ ...v, eventId: me.eventId });
-      return v.password ? null : await createInvite(created.id, me.email);
-    },
-    ["/admin/team"],
-  );
+export async function provisionEvent(input: { name: string; slug: string; hostName: string; hostEmail: string }) {
+  return run(async (me): Promise<{ eventId: string; slug: string; invite: InviteLink }> => {
+    const v = z
+      .object({
+        name: z.string().trim().min(1, "Give the event a name.").max(80),
+        slug: z
+          .string()
+          .trim()
+          .toLowerCase()
+          .max(40)
+          .refine((s) => !s || SLUG_RE.test(s), "Use 3 to 40 lowercase letters, numbers and dashes for the address."),
+      })
+      .parse(input);
+    const host = Host.parse({ name: input.hostName, email: input.hostEmail });
+    const existing = await db.query.user.findFirst({ where: eq(user.email, host.email.trim().toLowerCase()), columns: { id: true } });
+    if (existing) throw new HttpError(409, "Someone already uses that email. Each person can be on one event.");
+    const ev = await createEvent({ name: v.name, slug: v.slug || null, by: me.email });
+    try {
+      const u = await createAccount({ name: host.name, email: host.email, role: "owner", eventId: ev.id });
+      return { eventId: ev.id, slug: ev.slug, invite: await createInvite(u.id, me.email) };
+    } catch (e) {
+      // don't leave an event without a host behind
+      await db.delete(events).where(eq(events.id, ev.id));
+      throw e;
+    }
+  });
 }
 
-export async function setTeamRole(userId: string, role: Role) {
-  return run(
-    "owner",
-    async (me) => {
-      if (userId === me.id) throw new HttpError(400, "You can't change your own role.");
-      const u = await teamMember(me.eventId, userId);
-      await db.update(user).set({ role: z.enum(["owner", "admin", "moderator"]).parse(role) }).where(eq(user.id, u.id));
-    },
-    ["/admin/team"],
-  );
+/** Add another owner to an event (for example a co-host). */
+export async function addHost(eventId: string, input: { name: string; email: string }) {
+  return run(async (me) => {
+    const ev = await eventOrThrow(eventId);
+    const host = Host.parse(input);
+    const u = await createAccount({ ...host, role: "owner", eventId: ev.id });
+    return createInvite(u.id, me.email);
+  });
 }
 
-export async function removeTeamMember(userId: string) {
-  return run(
-    "owner",
-    async (me) => {
-      if (userId === me.id) throw new HttpError(400, "You can't remove yourself.");
-      const u = await teamMember(me.eventId, userId);
-      // a platform admin keeps their account; they just leave this team
-      if (u.platformAdmin) await db.update(user).set({ eventId: null }).where(eq(user.id, u.id));
-      else await db.delete(user).where(eq(user.id, u.id));
-    },
-    ["/admin/team"],
-  );
+/** A fresh invite link for someone on an event: also how a host who forgot their password gets back in. */
+export async function hostInviteLink(userId: string) {
+  return run(async (me) => {
+    const u = await db.query.user.findFirst({ where: eq(user.id, z.string().max(60).parse(userId)) });
+    if (!u?.eventId) throw new HttpError(404, "That person isn't on an event.");
+    return createInvite(u.id, me.email);
+  });
 }
 
-export async function resetTeamPassword(userId: string, password: string) {
-  return run(
-    "owner",
-    async (me) => {
-      const u = await teamMember(me.eventId, userId);
-      await setPassword(u.id, z.string().min(10).max(256).parse(password));
-    },
-    ["/admin/team"],
-  );
+/** Switch an event off (hosts can't sign in, walls and guest links stop) or back on. Nothing is deleted. */
+export async function setEventEnabled(eventId: string, enabled: boolean) {
+  return run(async () => {
+    const ev = await eventOrThrow(eventId);
+    await db
+      .update(events)
+      .set({ disabledAt: enabled ? null : new Date() })
+      .where(eq(events.id, ev.id));
+  });
 }
 
-/** A fresh invite link for a team member (replaces any earlier one). */
-export async function teamInviteLink(userId: string) {
-  return run(
-    "owner",
-    async (me) => {
-      const u = await teamMember(me.eventId, userId);
-      return createInvite(u.id, me.email);
-    },
-    ["/admin/team"],
-  );
+export async function renameEvent(eventId: string, input: { name: string; slug: string }) {
+  return run(async () => {
+    const ev = await eventOrThrow(eventId);
+    const v = z
+      .object({
+        name: z.string().trim().min(1).max(80),
+        slug: z.string().trim().toLowerCase().regex(SLUG_RE, "Use 3 to 40 lowercase letters, numbers and dashes for the address."),
+      })
+      .parse(input);
+    if (v.slug !== ev.slug && (await db.query.events.findFirst({ where: eq(events.slug, v.slug), columns: { id: true } })))
+      throw new HttpError(409, "That address is taken.");
+    await db.update(events).set(v).where(eq(events.id, ev.id));
+    const { updateSetting } = await import("@/lib/settings");
+    await updateSetting(ev.id, "event", (cur) => ({ ...cur, name: v.name }));
+  });
 }
 
-// ---------------- exports ----------------
-
-export async function requestExport(kind: "zip" | "mp4", options: Record<string, unknown>) {
-  return run(
-    "admin",
-    async (me) => {
-      const k = z.enum(["zip", "mp4"]).parse(kind);
-      const opts =
-        k === "zip"
-          ? z.object({ guests: z.boolean(), roster: z.boolean(), hidden: z.boolean() }).parse(options)
-          : z
-              .object({
-                length: z.enum(["all", "180", "60", "30"]),
-                size: z.enum(["1920x1080", "3840x2160", "1080x1920"]),
-                guests: z.boolean(),
-                roster: z.boolean(),
-              })
-              .parse(options);
-      const busy = await db.query.exportsTable.findFirst({
-        where: and(eq(exportsTable.eventId, me.eventId), eq(exportsTable.kind, k), inArray(exportsTable.status, ["queued", "running"])),
-      });
-      if (busy) throw new HttpError(409, "One is already being prepared.");
-      const [row] = await db.insert(exportsTable).values({ eventId: me.eventId, kind: k, options: opts, requestedBy: me.email }).returning();
-      publish({ eventId: me.eventId, type: "exports" });
-      if (k === "zip") {
-        const { runZipExport } = await import("@/lib/exports");
-        void runZipExport(row.id);
-      }
-      return row.id;
-    },
-    ["/admin"],
-  );
+/**
+ * Delete an event and everything in it (photos, walls, settings, exports, its team's accounts).
+ * The caller must type the event's address to confirm. Files are removed from the bucket
+ * afterwards, except photo files another event also uses.
+ */
+export async function deleteEvent(eventId: string, confirmSlug: string) {
+  return run(async (me) => {
+    const ev = await eventOrThrow(eventId);
+    if (confirmSlug.trim().toLowerCase() !== ev.slug) throw new HttpError(400, "Type the event's address to confirm.");
+    const mine = await db.query.user.findFirst({ where: eq(user.id, me.id), columns: { eventId: true } });
+    if (mine?.eventId === ev.id) throw new HttpError(400, "You can't delete your own event.");
+    const [hashes, assetRows, exportRows] = await Promise.all([
+      db.selectDistinct({ hash: photos.hash }).from(photos).where(eq(photos.eventId, ev.id)),
+      db.select({ key: assets.key }).from(assets).where(eq(assets.eventId, ev.id)),
+      db.select({ key: exportsTable.key }).from(exportsTable).where(and(eq(exportsTable.eventId, ev.id), isNotNull(exportsTable.key))),
+    ]);
+    // platform admins keep their accounts; everyone else on the team is removed
+    await db.update(user).set({ eventId: null }).where(and(eq(user.eventId, ev.id), eq(user.platformAdmin, true)));
+    await db.delete(user).where(eq(user.eventId, ev.id));
+    await db.delete(events).where(eq(events.id, ev.id));
+    const jar = await cookies();
+    if (jar.get(ACT_AS_COOKIE)?.value === ev.id) jar.delete(ACT_AS_COOKIE);
+    void removeFiles(hashes.map((h) => h.hash), [...assetRows, ...exportRows].map((r) => r.key!).filter(Boolean));
+  });
 }
 
-export async function deleteExport(id: string) {
-  return run(
-    "admin",
-    async (me) => {
-      const [row] = await db
-        .delete(exportsTable)
-        .where(and(eq(exportsTable.eventId, me.eventId), eq(exportsTable.id, z.string().uuid().parse(id))))
-        .returning();
-      if (row?.key) await storage().delete(row.key).catch(() => {});
-      publish({ eventId: me.eventId, type: "exports" });
-    },
-    ["/admin"],
-  );
+async function removeFiles(hashes: string[], otherKeys: string[]) {
+  const s = storage();
+  try {
+    for (const key of otherKeys) await s.delete(key).catch(() => {});
+    for (const hash of hashes) {
+      const used = await db.query.photos.findFirst({ where: eq(photos.hash, hash), columns: { id: true } });
+      if (!used) await Promise.allSettled([s.delete(keys.orig(hash)), s.delete(keys.view(hash)), s.delete(keys.thumb(hash))]);
+    }
+  } catch (e) {
+    console.error("delete event files", e);
+  }
 }
 
-export async function setAutoApprove(on: boolean) {
-  return run("moderator", async (me) => void (await updateSetting(me.eventId, "guest", (g) => ({ ...g, autoApprove: !!on }))), ["/admin/photos", "/admin/guest"]);
+/** Open an event's admin as its owner (support). Clear it to go back to your own event. */
+export async function openEvent(eventId: string | null) {
+  return run(async (me) => {
+    const jar = await cookies();
+    if (!eventId || eventId === me.eventId) {
+      jar.delete(ACT_AS_COOKIE);
+      return;
+    }
+    const ev = await eventOrThrow(eventId);
+    jar.set(ACT_AS_COOKIE, ev.id, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: appUrl().startsWith("https://"),
+      path: "/",
+      maxAge: 60 * 60 * 12,
+    });
+  });
 }

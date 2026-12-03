@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useTransition } from "react";
 import { toast } from "sonner";
-import { rotateGuestLink, setUploadsOpen } from "@/app/admin/actions";
+import { rotateGuestLink, setUploadsOpen } from "@/app/account/actions";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -35,7 +35,7 @@ export function GuestLinkPanel({ url, open, canEdit }: { url: string; open: bool
         {canEdit && (
           <div className="flex flex-wrap items-center gap-2">
             <Button asChild size="sm" variant="outline">
-              <Link href="/admin/qr-cards" target="_blank">
+              <Link href="/account/qr-cards" target="_blank">
                 Print table cards
               </Link>
             </Button>

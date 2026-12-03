@@ -3,7 +3,7 @@
 import { CheckIcon, XIcon } from "lucide-react";
 import { useOptimistic, useTransition } from "react";
 import { toast } from "sonner";
-import { approvePhotos, rejectPhotos, undoDecision } from "@/app/admin/actions";
+import { approvePhotos, rejectPhotos, undoDecision } from "@/app/account/actions";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { ago } from "@/lib/time";

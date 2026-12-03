@@ -14,6 +14,17 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  /**
+   * Old addresses from before the move: the event hosts' area was /admin (now /account) and the
+   * platform page was /platform (now /admin). Plain /admin now belongs to the platform page, which
+   * sends hosts on to /account, so only the deeper host pages need a redirect here.
+   */
+  async redirects() {
+    return [
+      { source: "/platform", destination: "/admin", permanent: false },
+      { source: "/admin/:path+", destination: "/account/:path+", permanent: false },
+    ];
+  },
   async headers() {
     return [
       {

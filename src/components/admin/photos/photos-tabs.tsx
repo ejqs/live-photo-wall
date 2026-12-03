@@ -15,7 +15,7 @@ import {
   setPlaylist,
   takeOffWall,
   undoDecision,
-} from "@/app/admin/actions";
+} from "@/app/account/actions";
 import { ApprovalQueue, type QueueItem } from "@/components/admin/approval-queue";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";

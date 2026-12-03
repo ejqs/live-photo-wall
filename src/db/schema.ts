@@ -23,7 +23,7 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 
 /**
  * An event space. Everything below (settings, photos, walls, guests, ...) belongs to exactly one event,
- * and every query is scoped by `event_id`. Events are created by a platform admin on /platform.
+ * and every query is scoped by `event_id`. Events are created by a platform admin on /admin.
  */
 export const events = pgTable("events", {
   id: id(),

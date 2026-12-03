@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { saveLanding } from "@/app/admin/actions";
+import { saveLanding } from "@/app/account/actions";
 import { SwitchRow } from "@/components/admin/controls";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

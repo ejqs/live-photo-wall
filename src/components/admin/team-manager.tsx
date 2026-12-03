@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { addTeamMember, removeTeamMember, resetTeamPassword, setTeamRole, teamInviteLink } from "@/app/admin/actions";
+import { addTeamMember, removeTeamMember, resetTeamPassword, setTeamRole, teamInviteLink } from "@/app/account/actions";
 import { InviteDialog, type ShownInvite } from "@/components/platform/invite-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useTransition } from "react";
 import { toast } from "sonner";
-import { forceResync } from "@/app/admin/actions";
+import { forceResync } from "@/app/account/actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -22,7 +22,7 @@ export function WallsPanel({ walls, manifestVersion, canEdit, now }: { walls: Wa
         {canEdit && (
           <CardAction>
             <Button asChild variant="outline" size="sm">
-              <Link href="/admin/walls">Manage walls</Link>
+              <Link href="/account/walls">Manage walls</Link>
             </Button>
           </CardAction>
         )}
