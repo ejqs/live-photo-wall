@@ -16,7 +16,7 @@ export default async function SignInPage() {
   const firstRun = !me && !(await hasAnyUser());
   return (
     <main className="flex min-h-dvh items-center justify-center bg-muted/40 p-4">
-      {me ? <EventOff name={me.name} /> : <SignInForm firstRun={firstRun} />}
+      {me ? <EventOff name={me.name} noEvent={!me.eventId} /> : <SignInForm firstRun={firstRun} />}
     </main>
   );
 }

@@ -5,12 +5,12 @@ import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { assets, events, exportsTable, photos, user } from "@/db/schema";
-import { appUrl } from "@/lib/env";
+import { assets, events, exportsTable, member, organization, photos, user } from "@/db/schema";
 import { createEvent, SLUG_RE } from "@/lib/events";
 import { createInvite, type InviteLink } from "@/lib/invites";
+import { addMember, createOrganization, hasPassword, memberRow } from "@/lib/orgs";
 import { keys, storage } from "@/lib/storage";
-import { ACT_AS_COOKIE, createAccount, HttpError, requirePlatformAdmin, type Me } from "@/lib/session";
+import { createAccount, EVENT_COOKIE, HttpError, requirePlatformAdmin, setEventCookie, type Me } from "@/lib/session";
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
 
@@ -39,12 +39,42 @@ async function eventOrThrow(id: string) {
   return ev;
 }
 
+/** What happened to a host: a new account gets an invite link; someone who already has a password just sees the event next time they sign in. */
+export type HostAdded = { invite: InviteLink | null; existing: boolean };
+
+/** The account for this email, or a new one without a password. */
+async function accountFor(host: { name: string; email: string }) {
+  const email = host.email.trim().toLowerCase();
+  const found = await db.query.user.findFirst({ where: eq(user.email, email) });
+  if (found) return { u: found, created: false };
+  return { u: await createAccount({ name: host.name, email }), created: true };
+}
+
+async function inviteIfNeeded(a: { u: { id: string }; created: boolean }, organizationId: string, by: string): Promise<HostAdded> {
+  if (!a.created && (await hasPassword(a.u.id))) return { invite: null, existing: true };
+  return { invite: await createInvite(a.u.id, by, organizationId), existing: false };
+}
+
+async function orgOrThrow(id: string) {
+  const org = await db.query.organization.findFirst({ where: eq(organization.id, z.string().min(1).max(60).parse(id)) });
+  if (!org) throw new HttpError(404, "That organization is gone.");
+  return org;
+}
+
 /**
- * Provision an event: a new, empty event plus an owner account for its host. The host gets an
- * invite link (shown once) to choose their password; on first sign-in they go through onboarding.
+ * Provision an event. Either in a new organization, whose first owner is the host (a new account
+ * with an invite link, or an existing account that simply gets the new organization), or in an
+ * organization that already exists, whose team gets the event at once.
  */
-export async function provisionEvent(input: { name: string; slug: string; hostName: string; hostEmail: string }) {
-  return run(async (me): Promise<{ eventId: string; slug: string; invite: InviteLink }> => {
+export async function provisionEvent(input: {
+  name: string;
+  slug: string;
+  organizationId?: string | null;
+  organizationName?: string;
+  hostName?: string;
+  hostEmail?: string;
+}) {
+  return run(async (me): Promise<{ eventId: string; slug: string; host: HostAdded | null }> => {
     const v = z
       .object({
         name: z.string().trim().min(1, "Give the event a name.").max(80),
@@ -56,37 +86,57 @@ export async function provisionEvent(input: { name: string; slug: string; hostNa
           .refine((s) => !s || SLUG_RE.test(s), "Use 3 to 40 lowercase letters, numbers and dashes for the address."),
       })
       .parse(input);
+    if (input.organizationId) {
+      const org = await orgOrThrow(input.organizationId);
+      const ev = await createEvent({ name: v.name, slug: v.slug || null, organizationId: org.id, by: me.email });
+      return { eventId: ev.id, slug: ev.slug, host: null };
+    }
     const host = Host.parse({ name: input.hostName, email: input.hostEmail });
-    const existing = await db.query.user.findFirst({ where: eq(user.email, host.email.trim().toLowerCase()), columns: { id: true } });
-    if (existing) throw new HttpError(409, "Someone already uses that email. Each person can be on one event.");
-    const ev = await createEvent({ name: v.name, slug: v.slug || null, by: me.email });
+    const orgName = z.string().trim().max(80).parse(input.organizationName ?? "") || v.name;
+    if (v.slug && (await db.query.events.findFirst({ where: eq(events.slug, v.slug), columns: { id: true } }))) throw new HttpError(409, "That address is taken.");
+    const acct = await accountFor(host);
+    const org = await createOrganization({ name: orgName, ownerId: acct.u.id });
     try {
-      const u = await createAccount({ name: host.name, email: host.email, role: "owner", eventId: ev.id });
-      return { eventId: ev.id, slug: ev.slug, invite: await createInvite(u.id, me.email) };
+      const ev = await createEvent({ name: v.name, slug: v.slug || null, organizationId: org.id, by: me.email });
+      return { eventId: ev.id, slug: ev.slug, host: await inviteIfNeeded(acct, org.id, me.email) };
     } catch (e) {
-      // don't leave an event without a host behind
-      await db.delete(events).where(eq(events.id, ev.id));
+      // don't leave an empty organization (or an account nobody can use) behind
+      await db.delete(member).where(eq(member.organizationId, org.id));
+      await db.delete(organization).where(eq(organization.id, org.id));
+      if (acct.created) await db.delete(user).where(eq(user.id, acct.u.id));
       throw e;
     }
   });
 }
 
-/** Add another owner to an event (for example a co-host). */
-export async function addHost(eventId: string, input: { name: string; email: string }) {
+/** Add another owner to an organization (for example a co-host). Someone with an account already just gets it added. */
+export async function addHost(organizationId: string, input: { name: string; email: string }) {
   return run(async (me) => {
-    const ev = await eventOrThrow(eventId);
+    const org = await orgOrThrow(organizationId);
     const host = Host.parse(input);
-    const u = await createAccount({ ...host, role: "owner", eventId: ev.id });
-    return createInvite(u.id, me.email);
+    const acct = await accountFor(host);
+    await addMember(org.id, acct.u.id, "owner");
+    return inviteIfNeeded(acct, org.id, me.email);
   });
 }
 
-/** A fresh invite link for someone on an event: also how a host who forgot their password gets back in. */
-export async function hostInviteLink(userId: string) {
+/** A fresh invite link for someone on a team: also how a host who forgot their password gets back in. */
+export async function hostInviteLink(userId: string, organizationId: string) {
   return run(async (me) => {
-    const u = await db.query.user.findFirst({ where: eq(user.id, z.string().max(60).parse(userId)) });
-    if (!u?.eventId) throw new HttpError(404, "That person isn't on an event.");
-    return createInvite(u.id, me.email);
+    const org = await orgOrThrow(organizationId);
+    const m = await db.query.member.findFirst({ where: and(eq(member.userId, z.string().max(60).parse(userId)), eq(member.organizationId, org.id)) });
+    if (!m) throw new HttpError(404, "That person isn't on this team.");
+    return createInvite(m.userId, me.email, org.id);
+  });
+}
+
+export async function renameOrganization(organizationId: string, name: string) {
+  return run(async () => {
+    const org = await orgOrThrow(organizationId);
+    await db
+      .update(organization)
+      .set({ name: z.string().trim().min(1, "Give the organization a name.").max(80).parse(name) })
+      .where(eq(organization.id, org.id));
   });
 }
 
@@ -119,27 +169,24 @@ export async function renameEvent(eventId: string, input: { name: string; slug: 
 }
 
 /**
- * Delete an event and everything in it (photos, walls, settings, exports, its team's accounts).
- * The caller must type the event's address to confirm. Files are removed from the bucket
+ * Delete an event and everything in it (photos, walls, settings, exports). Its organization and team
+ * stay. The caller must type the event's address to confirm. Files are removed from the bucket
  * afterwards, except photo files another event also uses.
  */
 export async function deleteEvent(eventId: string, confirmSlug: string) {
   return run(async (me) => {
     const ev = await eventOrThrow(eventId);
     if (confirmSlug.trim().toLowerCase() !== ev.slug) throw new HttpError(400, "Type the event's address to confirm.");
-    const mine = await db.query.user.findFirst({ where: eq(user.id, me.id), columns: { eventId: true } });
-    if (mine?.eventId === ev.id) throw new HttpError(400, "You can't delete your own event.");
+    if (await memberRow(ev.organizationId, me.id)) throw new HttpError(400, "You can't delete an event you're on the team of.");
     const [hashes, assetRows, exportRows] = await Promise.all([
       db.selectDistinct({ hash: photos.hash }).from(photos).where(eq(photos.eventId, ev.id)),
       db.select({ key: assets.key }).from(assets).where(eq(assets.eventId, ev.id)),
       db.select({ key: exportsTable.key }).from(exportsTable).where(and(eq(exportsTable.eventId, ev.id), isNotNull(exportsTable.key))),
     ]);
-    // platform admins keep their accounts; everyone else on the team is removed
-    await db.update(user).set({ eventId: null }).where(and(eq(user.eventId, ev.id), eq(user.platformAdmin, true)));
-    await db.delete(user).where(eq(user.eventId, ev.id));
+    await db.update(user).set({ eventId: null }).where(eq(user.eventId, ev.id));
     await db.delete(events).where(eq(events.id, ev.id));
     const jar = await cookies();
-    if (jar.get(ACT_AS_COOKIE)?.value === ev.id) jar.delete(ACT_AS_COOKIE);
+    if (jar.get(EVENT_COOKIE)?.value === ev.id) jar.delete(EVENT_COOKIE);
     void removeFiles(hashes.map((h) => h.hash), [...assetRows, ...exportRows].map((r) => r.key!).filter(Boolean));
   });
 }
@@ -157,21 +204,11 @@ async function removeFiles(hashes: string[], otherKeys: string[]) {
   }
 }
 
-/** Open an event's admin as its owner (support). Clear it to go back to your own event. */
+/** Open any event's admin (as its owner when you aren't on its team). Null goes back to your own events. */
 export async function openEvent(eventId: string | null) {
-  return run(async (me) => {
-    const jar = await cookies();
-    if (!eventId || eventId === me.eventId) {
-      jar.delete(ACT_AS_COOKIE);
-      return;
-    }
+  return run(async () => {
+    if (!eventId) return void (await setEventCookie(null));
     const ev = await eventOrThrow(eventId);
-    jar.set(ACT_AS_COOKIE, ev.id, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: appUrl().startsWith("https://"),
-      path: "/",
-      maxAge: 60 * 60 * 12,
-    });
+    await setEventCookie(ev.id);
   });
 }
