@@ -16,11 +16,11 @@ export type InviteLink = { url: string; expiresAt: number };
  * A one-time link the person opens to choose their password. Earlier unused links for the same
  * person stop working. Only the hash of the token is stored, so the link is shown once.
  */
-export async function createInvite(userId: string, by: string): Promise<InviteLink> {
+export async function createInvite(userId: string, by: string, organizationId: string | null = null): Promise<InviteLink> {
   const token = crypto.randomBytes(24).toString("base64url");
   const expiresAt = new Date(Date.now() + INVITE_DAYS * 86400_000);
   await db.update(invites).set({ usedAt: new Date() }).where(and(eq(invites.userId, userId), isNull(invites.usedAt)));
-  await db.insert(invites).values({ tokenHash: hashToken(token), userId, expiresAt, createdBy: by });
+  await db.insert(invites).values({ tokenHash: hashToken(token), userId, organizationId, expiresAt, createdBy: by });
   return { url: `${appUrl().replace(/\/+$/, "")}/invite/${token}`, expiresAt: expiresAt.getTime() };
 }
 

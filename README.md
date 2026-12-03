@@ -73,6 +73,7 @@ One deployment can run photo walls for several events. Each event has its own ph
 - **Address layout.** `/` is the product page on the app's own domain (`BETTER_AUTH_URL`, plus any `PRODUCT_HOSTS`), with features and a contact address (`CONTACT_EMAIL`). `/account` is where event hosts run their event, `/admin` is the platform page for creating events and inviting hosts. The old `/platform` and `/admin/...` addresses redirect.
 - **Public pages.** On any other domain pointed at the app, the first event (or the one named by `HOME_EVENT_SLUG`) is shown at `/`. `/gallery` and `/video` always show that event. Every event has its page at `/e/<slug>`. Guest links (`/u/<code>`) and wall keys already belong to one event, so they need no prefix.
 - **Upgrading** from a single-event install: the migration moves everything into a first event with the address `main`, and makes the existing owner a platform admin. Walls, QR codes and guest links keep working.
+- **Organizations** (better-auth's organization plugin): people are on one or more organizations' teams, and each organization has zero or more events. The team and its roles (owner, admin, moderator) apply to every event of the organization, and anyone on several events switches between them from the menu under the app name. Upgrading moves each existing event into its own organization (same name and address) with the same people and roles. The plugin's own `/api/auth/organization/*` routes are blocked for browsers; teams are managed on /admin and /account/team.
 
 ## Content and privacy
 

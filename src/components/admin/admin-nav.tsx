@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 import type { Me } from "@/lib/session";
+import { EventSwitcher, type SwitcherEvent } from "./event-switcher";
 
 const ITEMS: { href: string; label: string; min: Me["role"] }[] = [
   { href: "/account", label: "Overview", min: "moderator" },
@@ -22,7 +23,7 @@ const ITEMS: { href: string; label: string; min: Me["role"] }[] = [
 ];
 const RANK = { moderator: 1, admin: 2, owner: 3 } as const;
 
-export function AdminNav({ me, eventName, pending: initialPending }: { me: Me; eventName: string; pending: number }) {
+export function AdminNav({ me, eventName, events, pending: initialPending }: { me: Me; eventName: string; events: SwitcherEvent[]; pending: number }) {
   const path = usePathname();
   const router = useRouter();
   const [pending, setPending] = useState(initialPending);
@@ -48,7 +49,7 @@ export function AdminNav({ me, eventName, pending: initialPending }: { me: Me; e
     <nav aria-label="Admin" className="print:hidden flex shrink-0 flex-col gap-1 border-b bg-background px-3.5 py-4 md:sticky md:top-0 md:h-dvh md:w-60 md:border-r md:border-b-0 md:py-5">
       <div className="flex flex-col px-2 pb-4">
         <strong className="text-sm">Live Photo Wall</strong>
-        <span className="truncate text-xs text-muted-foreground">{eventName}</span>
+        <EventSwitcher current={me.eventId ?? ""} currentName={eventName} events={events} />
       </div>
       <div className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">
         {ITEMS.filter((i) => RANK[me.role] >= RANK[i.min]).map((i) => (

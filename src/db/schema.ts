@@ -13,6 +13,8 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+import { organization } from "./auth-schema";
+
 export * from "./auth-schema";
 
 const id = () =>
@@ -24,9 +26,13 @@ const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull(
 /**
  * An event space. Everything below (settings, photos, walls, guests, ...) belongs to exactly one event,
  * and every query is scoped by `event_id`. Events are created by a platform admin on /admin.
+ * Each event belongs to one organization, whose team (`member`) works on all of its events.
  */
 export const events = pgTable("events", {
   id: id(),
+  organizationId: text("organization_id")
+    .notNull()
+    .references(() => organization.id, { onDelete: "restrict" }),
   /** Public address of the event page: /e/<slug> */
   slug: text("slug").notNull().unique(),
   name: text("name").notNull(),
@@ -48,6 +54,8 @@ export const invites = pgTable(
     id: id(),
     tokenHash: text("token_hash").notNull().unique(),
     userId: text("user_id").notNull(),
+    /** The organization they were invited to, shown on the invite page. */
+    organizationId: text("organization_id"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     usedAt: timestamp("used_at", { withTimezone: true }),
     createdBy: text("created_by"),

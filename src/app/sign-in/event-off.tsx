@@ -6,14 +6,16 @@ import { Card, CardDescription, CardFooter, CardHeader, CardTitle } from "@/comp
 import { authClient } from "@/lib/auth-client";
 
 /** Signed in, but the account's event was turned off (or the account has no event). */
-export function EventOff({ name }: { name: string }) {
+export function EventOff({ name, noEvent }: { name: string; noEvent: boolean }) {
   const router = useRouter();
   return (
     <Card className="w-full max-w-sm">
       <CardHeader>
-        <CardTitle className="text-xl">This event is switched off</CardTitle>
+        <CardTitle className="text-xl">{noEvent ? "No events yet" : "This event is switched off"}</CardTitle>
         <CardDescription>
-          Hi {name}, your photo wall isn&apos;t available right now. Ask the person who set it up for you to switch it back on.
+          {noEvent
+            ? `Hi ${name}, your team doesn't have an event yet. Ask the person who set it up for you to add one.`
+            : `Hi ${name}, your photo wall isn't available right now. Ask the person who set it up for you to switch it back on.`}
         </CardDescription>
       </CardHeader>
       <CardFooter>

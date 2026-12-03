@@ -5,12 +5,13 @@ import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { assets, events, exportsTable, guestLinks, photos, user, walls } from "@/db/schema";
+import { assets, events, exportsTable, guestLinks, member, photos, user, walls } from "@/db/schema";
 import type { Role } from "@/lib/auth";
 import { publish } from "@/lib/bus";
 import { newSlug } from "@/lib/guest";
-import { createInvite } from "@/lib/invites";
+import { createInvite, type InviteLink } from "@/lib/invites";
 import { decide, deletePhoto, putBack, removeFromWall, reopen, setCaption } from "@/lib/photos";
+import { addMember, hasPassword, memberRow, onlyOnThisTeam } from "@/lib/orgs";
 import { createAccount, HttpError, requireRole, setPassword, type Scoped } from "@/lib/session";
 import {
   DEFAULT_FALL,
@@ -489,21 +490,30 @@ export async function deleteAsset(id: string) {
 
 // ---------------- team ----------------
 
-/** Someone on this event's team (never a person from another event). */
-async function teamMember(eventId: string, userId: string) {
-  const u = await db.query.user.findFirst({ where: and(eq(user.id, z.string().max(60).parse(userId)), eq(user.eventId, eventId)) });
-  if (!u) throw new HttpError(404, "That person isn't on this team.");
-  return u;
+/** Someone on this organization's team (never a person from another team). */
+async function teamMember(organizationId: string, userId: string) {
+  const id = z.string().max(60).parse(userId);
+  const m = await memberRow(organizationId, id);
+  const u = m && (await db.query.user.findFirst({ where: eq(user.id, id) }));
+  if (!m || !u) throw new HttpError(404, "That person isn't on this team.");
+  return { ...u, memberId: m.id, role: m.role };
+}
+
+/** An owner can only change the password of someone who is on no other team (see onlyOnThisTeam). */
+async function ownAccountOnly(organizationId: string, u: { id: string; platformAdmin: boolean }) {
+  if (!(await onlyOnThisTeam(organizationId, u.id, u.platformAdmin)))
+    throw new HttpError(403, "They're also on another team, so only they can change their password.");
 }
 
 /**
- * Add someone to this event's team. With a password they can sign in at once; without one,
- * the answer holds an invite link they open to choose their own.
+ * Add someone to this organization's team (they work on all of its events). With a password they
+ * can sign in at once; without one, the answer holds an invite link they open to choose their own.
+ * Someone who already has an account keeps their password and just gets this team added.
  */
 export async function addTeamMember(input: { name: string; email: string; password?: string; role: Role }) {
   return run(
     "owner",
-    async (me) => {
+    async (me): Promise<{ invite: InviteLink | null; existing: boolean }> => {
       const v = z
         .object({
           name: z.string().trim().min(1).max(60),
@@ -512,9 +522,21 @@ export async function addTeamMember(input: { name: string; email: string; passwo
           role: z.enum(["admin", "moderator"]),
         })
         .parse(input);
+      const found = await db.query.user.findFirst({ where: eq(user.email, v.email.trim().toLowerCase()) });
+      if (found) {
+        await addMember(me.organizationId, found.id, v.role);
+        if (await hasPassword(found.id)) return { invite: null, existing: true };
+        return { invite: await createInvite(found.id, me.email, me.organizationId), existing: false };
+      }
       if (v.password && v.password.length < 10) throw new HttpError(400, "Use a password of at least 10 characters, or leave it empty to send an invite link.");
-      const created = await createAccount({ ...v, eventId: me.eventId });
-      return v.password ? null : await createInvite(created.id, me.email);
+      const created = await createAccount(v);
+      try {
+        await addMember(me.organizationId, created.id, v.role);
+      } catch (e) {
+        await db.delete(user).where(eq(user.id, created.id));
+        throw e;
+      }
+      return { invite: v.password ? null : await createInvite(created.id, me.email, me.organizationId), existing: false };
     },
     ["/account/team"],
   );
@@ -525,8 +547,8 @@ export async function setTeamRole(userId: string, role: Role) {
     "owner",
     async (me) => {
       if (userId === me.id) throw new HttpError(400, "You can't change your own role.");
-      const u = await teamMember(me.eventId, userId);
-      await db.update(user).set({ role: z.enum(["owner", "admin", "moderator"]).parse(role) }).where(eq(user.id, u.id));
+      const u = await teamMember(me.organizationId, userId);
+      await db.update(member).set({ role: z.enum(["owner", "admin", "moderator"]).parse(role) }).where(eq(member.id, u.memberId));
     },
     ["/account/team"],
   );
@@ -537,10 +559,11 @@ export async function removeTeamMember(userId: string) {
     "owner",
     async (me) => {
       if (userId === me.id) throw new HttpError(400, "You can't remove yourself.");
-      const u = await teamMember(me.eventId, userId);
-      // a platform admin keeps their account; they just leave this team
-      if (u.platformAdmin) await db.update(user).set({ eventId: null }).where(eq(user.id, u.id));
-      else await db.delete(user).where(eq(user.id, u.id));
+      const u = await teamMember(me.organizationId, userId);
+      const alone = await onlyOnThisTeam(me.organizationId, u.id, u.platformAdmin);
+      await db.delete(member).where(eq(member.id, u.memberId));
+      // someone on no other team (and not a platform admin) has nothing left to sign in to
+      if (alone) await db.delete(user).where(eq(user.id, u.id));
     },
     ["/account/team"],
   );
@@ -550,7 +573,8 @@ export async function resetTeamPassword(userId: string, password: string) {
   return run(
     "owner",
     async (me) => {
-      const u = await teamMember(me.eventId, userId);
+      const u = await teamMember(me.organizationId, userId);
+      await ownAccountOnly(me.organizationId, u);
       await setPassword(u.id, z.string().min(10).max(256).parse(password));
     },
     ["/account/team"],
@@ -562,8 +586,10 @@ export async function teamInviteLink(userId: string) {
   return run(
     "owner",
     async (me) => {
-      const u = await teamMember(me.eventId, userId);
-      return createInvite(u.id, me.email);
+      const u = await teamMember(me.organizationId, userId);
+      // an invite link sets a password, so the same rule applies once they have one
+      if (await hasPassword(u.id)) await ownAccountOnly(me.organizationId, u);
+      return createInvite(u.id, me.email, me.organizationId);
     },
     ["/account/team"],
   );

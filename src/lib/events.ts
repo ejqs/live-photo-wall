@@ -85,7 +85,7 @@ export async function freeSlug(wanted: string) {
 }
 
 /** Create a new, empty event with its own settings and guest link. */
-export async function createEvent(input: { name: string; slug?: string | null; by: string }): Promise<EventRow> {
+export async function createEvent(input: { name: string; slug?: string | null; organizationId: string; by: string }): Promise<EventRow> {
   const name = input.name.trim().slice(0, 80);
   if (!name) throw new HttpError(400, "Give the event a name.");
   let slug: string;
@@ -94,7 +94,7 @@ export async function createEvent(input: { name: string; slug?: string | null; b
     if (!SLUG_RE.test(slug)) throw new HttpError(400, "Use 3 to 40 lowercase letters, numbers and dashes for the address.");
     if (await db.query.events.findFirst({ where: eq(events.slug, slug), columns: { id: true } })) throw new HttpError(409, "That address is taken.");
   } else slug = await freeSlug(name);
-  const [ev] = await db.insert(events).values({ name, slug, createdBy: input.by }).returning();
+  const [ev] = await db.insert(events).values({ name, slug, organizationId: input.organizationId, createdBy: input.by }).returning();
   await setSetting(ev.id, "event", { ...DEFAULTS.event, name });
   await currentLinkSlug(ev.id);
   return ev;

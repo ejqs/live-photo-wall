@@ -18,7 +18,7 @@ import { counts } from "@/lib/photos";
 import { can, requirePage } from "@/lib/session";
 import { count, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { user } from "@/db/schema";
+import { events, member } from "@/db/schema";
 import { getSettings } from "@/lib/settings";
 import { ago } from "@/lib/time";
 import { serverNow } from "@/lib/time";
@@ -115,7 +115,8 @@ async function gettingStarted(
   eventId: string,
   d: { c: Awaited<ReturnType<typeof counts>>; walls: Awaited<ReturnType<typeof wallList>>; s: { design: { publishedVersion: number }; onboarding: { skipped: boolean } }; link: string },
 ): Promise<ChecklistItem[]> {
-  const [team] = await db.select({ n: count() }).from(user).where(eq(user.eventId, eventId));
+  const ev = await db.query.events.findFirst({ where: eq(events.id, eventId), columns: { organizationId: true } });
+  const [team] = await db.select({ n: count() }).from(member).where(eq(member.organizationId, ev?.organizationId ?? ""));
   return [
     { id: "roster", title: "Add your own photos", hint: "Keeps the wall busy before guests start sharing.", href: "/account/photos", done: d.c.roster > 0 },
     // the setup's first step publishes once (the title); a publish after that means they used the editor
