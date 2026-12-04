@@ -14,6 +14,7 @@ import type { GuestPageSettings } from "@/lib/settings-types";
 import { cn } from "@/lib/utils";
 import { postWithProgress, prepareImage } from "./prepare-image";
 import { WallMap, whereText } from "./wall-map";
+import { track } from "@/lib/analytics";
 
 type Upload = { key: string; name: string; progress: number; state: "preparing" | "uploading" | "done" | "error"; error?: string; sizes?: [number, number] };
 type Live = { photoId: string; row: number; col: number; rows: number; cols: number; showAt: number; hold: number; wallName: string; thumb?: string };
@@ -192,6 +193,7 @@ export function GuestApp(props: {
       }
     }
     setSending(false);
+    track("guest_photos_sent", { count: sent, failed: files.length - sent });
     setCaption("");
     setAgree(false);
     clearPicked();

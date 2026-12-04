@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { ContactLine, LegalPage } from "@/components/public/legal-page";
 import { PRODUCT_NAME } from "@/components/public/product-landing";
 import { UMAMI_WEBSITE_ID } from "@/components/umami";
+import { POSTHOG_KEY } from "@/lib/posthog-config";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: { absolute: `Privacy · ${PRODUCT_NAME}` }, robots: { index: true, follow: true } };
@@ -46,12 +47,14 @@ export default function PrivacyPage() {
       <h2>What we don&apos;t do</h2>
       <ul>
         <li>We don&apos;t sell your data or use it for advertising.</li>
-        {UMAMI_WEBSITE_ID ? (
+        {UMAMI_WEBSITE_ID || POSTHOG_KEY ? (
           <li>
-            We don&apos;t use tracking cookies. We count page visits with Umami, a privacy-friendly analytics tool. It sees which pages are opened
-            and broad details like country, browser and device type, but sets no cookies, stores no personal data and doesn&apos;t follow you
-            across sites. The big-screen wall isn&apos;t counted, and visits from browsers with
-            &quot;Do Not Track&quot; turned on aren&apos;t counted either.
+            We don&apos;t use tracking cookies. We count page visits
+            {POSTHOG_KEY ? " and a few simple actions, like a photo being sent or an event finishing setup," : ""} with {analyticsTools()}. {UMAMI_WEBSITE_ID && POSTHOG_KEY ? "Both see" : "It sees"} which pages are opened and broad details
+            like country, browser and device type. No cookies are set, no names, photos or captions are sent, nothing follows you across
+            sites, and we never record your screen.
+            The big-screen wall isn&apos;t counted, and visits from browsers with &quot;Do Not Track&quot; turned on aren&apos;t counted
+            either.
           </li>
         ) : (
           <li>We don&apos;t use analytics or tracking cookies.</li>
@@ -73,4 +76,10 @@ export default function PrivacyPage() {
       <ContactLine />
     </LegalPage>
   );
+}
+
+function analyticsTools() {
+  if (UMAMI_WEBSITE_ID && POSTHOG_KEY) return "Umami and PostHog, two privacy-friendly analytics tools";
+  if (POSTHOG_KEY) return "PostHog, a privacy-friendly analytics tool";
+  return "Umami, a privacy-friendly analytics tool";
 }

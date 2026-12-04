@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { posthogRewrites } from "./src/lib/posthog-config";
 
 /** identifies this build so open walls and pages can tell when a newer one is deployed */
 const buildId = (process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GITHUB_SHA || `local-${Date.now()}`).slice(0, 12);
@@ -25,6 +26,12 @@ const nextConfig: NextConfig = {
       { source: "/admin/:path+", destination: "/account/:path+", permanent: false },
     ];
   },
+  /** Same-site path for PostHog page-view counting, only when NEXT_PUBLIC_POSTHOG_KEY is set (see src/lib/posthog-config.ts). */
+  async rewrites() {
+    return posthogRewrites();
+  },
+  // PostHog's /e/ and /flags/ endpoints end in a slash: don't 308-redirect them through the proxy.
+  skipTrailingSlashRedirect: true,
   async headers() {
     return [
       {
