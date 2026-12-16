@@ -59,7 +59,18 @@ export type TextLayer = LayerBase & {
   x: number; // % of width (anchor depends on align)
   y: number; // % of height (center)
 };
-export type ImageLayer = LayerBase & { type: "image"; assetId: string | null; x: number; y: number; w: number; opacity: number };
+export type ImageLayer = LayerBase & {
+  type: "image";
+  assetId: string | null;
+  x: number;
+  y: number;
+  w: number;
+  opacity: number;
+  /** drawn under the photos, as a wall background (shows between falling photos and in grid gaps) */
+  behind?: boolean;
+  /** behind only: stretch to cover the whole wall instead of using x, y and w */
+  fill?: boolean;
+};
 export type QrLayer = LayerBase & {
   type: "qr";
   x: number;
@@ -93,6 +104,8 @@ export type GradientLayer = LayerBase & {
   /** where the fade starts and ends, in % along the gradient */
   start: number;
   end: number;
+  /** drawn under the photos, as a wall background */
+  behind?: boolean;
 };
 /**
  * A countdown to a moment (midnight, the first dance, a speech) drawn over the photos, which keep

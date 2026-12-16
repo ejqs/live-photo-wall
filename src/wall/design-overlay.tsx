@@ -19,8 +19,13 @@ export function FontFaces({ fonts }: { fonts: WallFont[] }) {
   return <style dangerouslySetInnerHTML={{ __html: css }} />;
 }
 
+/** Image and gradient layers can sit under the photos instead of over them, as the wall's background. */
+export function isBehind(layer: DesignLayer): boolean {
+  return (layer.type === "image" || layer.type === "gradient") && !!layer.behind;
+}
+
 /**
- * The design layers drawn over the photo grid. Positions are stored in % of the canvas and
+ * The design layers drawn over the photo grid (or, with `behind`, the ones drawn under it). Positions are stored in % of the canvas and
  * sizes in % of its height (cqh), so one design fits any LED wall resolution.
  */
 export function DesignOverlay({
@@ -33,6 +38,7 @@ export function DesignOverlay({
   grid,
   selectedId,
   onLayerPointerDown,
+  behind,
 }: {
   design: Design;
   fonts: WallFont[];
@@ -45,11 +51,13 @@ export function DesignOverlay({
   grid?: { cols: number; rows: number };
   selectedId?: string | null;
   onLayerPointerDown?: (e: ReactPointerEvent<HTMLElement>, layer: DesignLayer) => void;
+  /** draw only the background layers that sit under the photos */
+  behind?: boolean;
 }) {
   return (
-    <div data-lpw-overlay="" className="pointer-events-none absolute inset-0 z-10" style={{ containerType: "size" }}>
+    <div data-lpw-overlay={behind ? undefined : ""} className={`pointer-events-none absolute inset-0 ${behind ? "z-0" : "z-10"}`} style={{ containerType: "size" }}>
       {design.layers.map((layer) => {
-        if (layer.hidden) return null;
+        if (layer.hidden || isBehind(layer) !== !!behind) return null;
         if (layer.type === "qr" && hideQr) return null;
         if (layer.type === "countdown" && hideCountdowns) return null;
         const interactive = !!onLayerPointerDown;
@@ -133,6 +141,11 @@ export function DesignOverlay({
           case "image": {
             const src = layer.assetId ? assets[layer.assetId] : null;
             if (!src) return null;
+            if (layer.behind && layer.fill)
+              return (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img key={layer.id} src={src} alt="" draggable={false} onPointerDown={down} className="absolute inset-0 size-full object-cover" style={{ ...common, opacity: layer.opacity }} />
+              );
             return (
               // eslint-disable-next-line @next/next/no-img-element
               <img
@@ -141,8 +154,8 @@ export function DesignOverlay({
                 alt=""
                 draggable={false}
                 onPointerDown={down}
-                data-lpw-cover={layer.protect ? "" : undefined}
-                data-lpw-text=""
+                data-lpw-cover={layer.protect && !layer.behind ? "" : undefined}
+                data-lpw-text={layer.behind ? undefined : ""}
                 className="absolute"
                 style={{ ...common, left: `${layer.x}%`, top: `${layer.y}%`, width: `${layer.w}cqw`, transform: "translate(-50%, -50%)", opacity: layer.opacity }}
               />
