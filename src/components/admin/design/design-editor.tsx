@@ -17,7 +17,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { AssetItem } from "@/lib/admin-data";
 import { SYSTEM_FONTS, type Design, type DesignLayer } from "@/lib/settings-types";
 import { cn } from "@/lib/utils";
-import { DesignOverlay, FontFaces } from "@/wall/design-overlay";
+import { DesignOverlay, FontFaces, isBehind } from "@/wall/design-overlay";
 import { COVER_SELECTOR, SAFE_SELECTOR, coveredCells, qrCells } from "@/wall/qr-cell";
 import type { WallFont } from "@/wall/types";
 import { ago } from "@/lib/time";
@@ -296,10 +296,13 @@ export function DesignEditor({
             style={{ aspectRatio: `${aspect.w} / ${aspect.h}`, background: design.background, maxHeight: "70vh", maxWidth: `calc(70vh * ${aspect.w / aspect.h})`, containerType: "size" }}
             onPointerDown={() => setSelected(null)}
           >
+            <DesignOverlay behind design={design} fonts={fonts} assets={assetMap} qrUrl={null} selectedId={selected} onLayerPointerDown={onLayerPointerDown} />
             <div
               ref={gridEl}
-              className="absolute inset-0 grid"
+              className="absolute inset-0 grid transition-opacity"
               style={{
+                // a background layer is selected: let it show through, and be dragged, under the photos
+                ...(layer && isBehind(layer) ? { opacity: 0.25, pointerEvents: "none" as const } : {}),
                 // same layout as the wall engine, so the QR cell lines up
                 gridTemplateColumns: `repeat(${grid.cols}, minmax(0, 1fr))`,
                 gridTemplateRows: `repeat(${grid.rows}, minmax(0, 1fr))`,
@@ -405,6 +408,7 @@ export function DesignEditor({
                         {l.name || l.type}
                         {l.type === "text" && <span className="ml-1.5 text-xs text-muted-foreground">“{l.text.slice(0, 20)}”</span>}
                         {l.type === "countdown" && <span className="ml-1.5 text-xs text-muted-foreground">{l.target ? formatTarget(l.target) : "no time set"}</span>}
+                        {isBehind(l) && <span className="ml-1.5 text-xs text-muted-foreground">behind photos</span>}
                       </span>
                       <Button size="icon-xs" variant="ghost" title="Move up" onClick={(e) => (e.stopPropagation(), move(l.id, 1))}>
                         <ArrowUpIcon />
@@ -631,14 +635,26 @@ function LayerProps({
                   </SelectContent>
                 </Select>
               </Field>
-              <SliderRow label="Width" min={1} max={200} step={0.5} value={layer.w} onChange={(w) => patch({ w })} format={pct} hint="Percent of the wall's width. 100% covers the whole wall." />
+              {!(layer.behind && layer.fill) && (
+                <SliderRow label="Width" min={1} max={200} step={0.5} value={layer.w} onChange={(w) => patch({ w })} format={pct} hint="Percent of the wall's width. 100% covers the whole wall." />
+              )}
               <SliderRow label="Opacity" min={0} max={1} step={0.01} value={layer.opacity} onChange={(opacity) => patch({ opacity })} format={(v) => `${Math.round(v * 100)}%`} />
               <SwitchRow
-                label="Keep guest photos out from under it"
-                checked={!!layer.protect}
-                onChange={(protect) => patch({ protect })}
-                hint="Cells this covers only play roster photos, so a guest's photo is never hidden behind it. They're marked Roster only above."
+                label="Behind the photos"
+                checked={!!layer.behind}
+                onChange={(behind) => patch({ behind })}
+                hint="Use it as the wall's background: it shows between the falling photos (and in the gaps of a grid). The photos are faded here while it's selected so you can place it."
               />
+              {layer.behind ? (
+                <SwitchRow label="Fill the whole wall" checked={!!layer.fill} onChange={(fill) => patch({ fill })} hint="Stretches and crops it to cover any wall size. Turn off to place and size it yourself." />
+              ) : (
+                <SwitchRow
+                  label="Keep guest photos out from under it"
+                  checked={!!layer.protect}
+                  onChange={(protect) => patch({ protect })}
+                  hint="Cells this covers only play roster photos, so a guest's photo is never hidden behind it. They're marked Roster only above."
+                />
+              )}
             </>
           )}
           {layer.type === "qr" && (
@@ -798,6 +814,12 @@ function LayerProps({
               <SliderRow label="End opacity" min={0} max={1} step={0.01} value={layer.toOpacity} onChange={(toOpacity) => patch({ toOpacity })} format={(v) => `${Math.round(v * 100)}%`} />
               <SliderRow label="Fade starts" min={0} max={100} step={1} value={layer.start} onChange={(start) => patch({ start })} format={(v) => `${Math.round(v)}%`} />
               <SliderRow label="Fade ends" min={0} max={100} step={1} value={layer.end} onChange={(end) => patch({ end })} format={(v) => `${Math.round(v)}%`} hint="How far across the wall the fade reaches. Use opacity 0 at the end for a soft edge." />
+              <SwitchRow
+                label="Behind the photos"
+                checked={!!layer.behind}
+                onChange={(behind) => patch({ behind })}
+                hint="Use it as the wall's background: it shows between the falling photos (and in the gaps of a grid), on top of the background color."
+              />
             </>
           )}
           {layer.type === "dim" && (

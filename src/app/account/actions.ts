@@ -247,6 +247,8 @@ const Layer = z.discriminatedUnion("type", [
     y: z.number().min(-50).max(150),
     w: z.number().min(1).max(200),
     opacity: z.number().min(0).max(1),
+    behind: z.boolean().optional(),
+    fill: z.boolean().optional(),
   }),
   z.object({
     id: z.string().max(40),
@@ -299,6 +301,7 @@ const Layer = z.discriminatedUnion("type", [
     toOpacity: z.number().min(0).max(1),
     start: z.number().min(0).max(100),
     end: z.number().min(0).max(100),
+    behind: z.boolean().optional(),
   }),
   z.object({
     id: z.string().max(40),

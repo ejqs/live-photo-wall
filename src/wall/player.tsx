@@ -225,6 +225,7 @@ const GridPlayer = forwardRef<PlayerHandle, PlayerProps>(function GridPlayer(
     <div ref={rootRef} className="relative size-full overflow-hidden select-none" style={{ background: manifest.design.background, containerType: "size" }}>
       <style dangerouslySetInnerHTML={{ __html: ENGINE_CSS }} />
       <FontFaces fonts={manifest.fonts} />
+      <DesignOverlay behind design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={null} />
       <div ref={gridRef} className="absolute inset-0" style={{ isolation: "isolate" }} />
       <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} hideCountdowns={mode === "render"} grid={manifest.wall} />
     </div>
@@ -353,6 +354,7 @@ const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
     <div ref={rootRef} className="relative size-full overflow-hidden select-none" style={{ background: manifest.design.background, containerType: "size" }}>
       <style dangerouslySetInnerHTML={{ __html: FALL_CSS }} />
       <FontFaces fonts={manifest.fonts} />
+      <DesignOverlay behind design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={null} />
       <div ref={stageRef} className="absolute inset-0" style={{ isolation: "isolate" }} />
       <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} hideCountdowns={mode === "render"} grid={manifest.wall} />
     </div>

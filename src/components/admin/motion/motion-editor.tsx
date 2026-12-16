@@ -355,7 +355,7 @@ export function MotionEditor({ initial, manifest }: { initial: MotionSettings; m
                       </div>
                     </div>
                   )}
-                  {!custom.length && <p className="text-sm text-muted-foreground">No custom effects yet. The walls play the built-in whiten and drop.</p>}
+                  {!custom.length && <p className="text-sm text-muted-foreground">No custom effects yet. The walls play the built-in {layout === "fall" ? "falling photos" : "whiten and drop"}.</p>}
                 </CardContent>
               </Card>
             </TabsContent>
