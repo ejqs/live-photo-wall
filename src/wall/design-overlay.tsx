@@ -6,6 +6,7 @@ import type { WallFont } from "./types";
 import { useQr } from "./qr";
 import { cellAt, inCell } from "./qr-cell";
 import { Countdown } from "./countdown";
+import type { CountdownMode } from "./countdown-state";
 
 export function fontCss(font: string, fonts: WallFont[]): string {
   if (font in SYSTEM_FONTS) return SYSTEM_FONTS[font as keyof typeof SYSTEM_FONTS].css;
@@ -35,6 +36,7 @@ export function DesignOverlay({
   qrUrl,
   hideQr,
   hideCountdowns,
+  countdowns,
   grid,
   selectedId,
   onLayerPointerDown,
@@ -47,6 +49,8 @@ export function DesignOverlay({
   hideQr?: boolean;
   /** the after-event video plays on a virtual clock, so a live countdown means nothing there */
   hideCountdowns?: boolean;
+  /** show / hide pressed on the stats screen, by countdown layer id */
+  countdowns?: Record<string, CountdownMode>;
   /** the wall's grid; a QR card set to sit in a cell needs it */
   grid?: { cols: number; rows: number };
   selectedId?: string | null;
@@ -162,7 +166,7 @@ export function DesignOverlay({
             );
           }
           case "countdown":
-            return <Countdown key={layer.id} layer={layer} fontFamily={fontCss(layer.font, fonts)} style={common} onPointerDown={down} editing={interactive} />;
+            return <Countdown key={layer.id} layer={layer} fontFamily={fontCss(layer.font, fonts)} style={common} onPointerDown={down} editing={interactive} mode={countdowns?.[layer.id]} />;
           case "qr":
             if (grid && inCell(layer))
               return (

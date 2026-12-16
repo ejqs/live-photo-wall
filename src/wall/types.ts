@@ -36,6 +36,8 @@ export type WallManifest = {
   };
   playlist: PlaylistSettings;
   qrUrl: string;
+  /** show / hide pressed on the stats screen, by countdown layer id (missing = automatic) */
+  countdowns?: Record<string, "show" | "hide">;
   fonts: WallFont[];
   assets: Record<string, string>;
   photos: WallPhoto[];
