@@ -94,7 +94,36 @@ export type GradientLayer = LayerBase & {
   start: number;
   end: number;
 };
-export type DesignLayer = TextLayer | ImageLayer | QrLayer | DimLayer | ZoneLayer | GradientLayer;
+/**
+ * A countdown to a moment (midnight, the first dance, a speech) drawn over the photos, which keep
+ * playing behind it. At zero it shows `endText` for `endMinutes` (0 = until it's removed), then hides.
+ */
+export type CountdownLayer = LayerBase & {
+  type: "countdown";
+  /** ISO time it counts down to; null until the host picks one */
+  target: string | null;
+  /** small line above the numbers, e.g. "Countdown to midnight" */
+  label: string;
+  /** shown at zero; empty hides the countdown right away */
+  endText: string;
+  /** minutes the end text stays up; 0 keeps it up */
+  endMinutes: number;
+  /** clock: 01:23:45. units: big numbers with "hours / minutes / seconds" under them */
+  style: "clock" | "units";
+  font: string;
+  size: number; // % of canvas height (the numbers)
+  weight: number;
+  color: string;
+  shadow: boolean;
+  /** a soft panel behind it so it reads over busy photos */
+  card: boolean;
+  cardColor: string;
+  cardOpacity: number;
+  align: "left" | "center" | "right";
+  x: number;
+  y: number;
+};
+export type DesignLayer = TextLayer | ImageLayer | QrLayer | DimLayer | ZoneLayer | GradientLayer | CountdownLayer;
 
 export type Design = {
   background: string;

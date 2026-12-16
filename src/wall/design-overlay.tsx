@@ -5,6 +5,7 @@ import { SYSTEM_FONTS, type Design, type DesignLayer } from "@/lib/settings-type
 import type { WallFont } from "./types";
 import { useQr } from "./qr";
 import { cellAt, inCell } from "./qr-cell";
+import { Countdown } from "./countdown";
 
 export function fontCss(font: string, fonts: WallFont[]): string {
   if (font in SYSTEM_FONTS) return SYSTEM_FONTS[font as keyof typeof SYSTEM_FONTS].css;
@@ -28,6 +29,7 @@ export function DesignOverlay({
   assets,
   qrUrl,
   hideQr,
+  hideCountdowns,
   grid,
   selectedId,
   onLayerPointerDown,
@@ -37,6 +39,8 @@ export function DesignOverlay({
   assets: Record<string, string>;
   qrUrl: string | null;
   hideQr?: boolean;
+  /** the after-event video plays on a virtual clock, so a live countdown means nothing there */
+  hideCountdowns?: boolean;
   /** the wall's grid; a QR card set to sit in a cell needs it */
   grid?: { cols: number; rows: number };
   selectedId?: string | null;
@@ -47,6 +51,7 @@ export function DesignOverlay({
       {design.layers.map((layer) => {
         if (layer.hidden) return null;
         if (layer.type === "qr" && hideQr) return null;
+        if (layer.type === "countdown" && hideCountdowns) return null;
         const interactive = !!onLayerPointerDown;
         const common: CSSProperties = {
           pointerEvents: interactive ? "auto" : "none",
@@ -143,6 +148,8 @@ export function DesignOverlay({
               />
             );
           }
+          case "countdown":
+            return <Countdown key={layer.id} layer={layer} fontFamily={fontCss(layer.font, fonts)} style={common} onPointerDown={down} editing={interactive} />;
           case "qr":
             if (grid && inCell(layer))
               return (
