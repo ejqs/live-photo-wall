@@ -729,7 +729,7 @@ export class FallEngine implements EngineView {
         el.append(img);
         this.layer.append(el);
         const c: Card = { el, img, lane, photoId: null, w: 0, h: 0, a: 0, jc: 0, sway: 0, size: 1, rot: 0, phase: this.rng() * Math.PI * 2, ox: 0, oy: 0, claimed: false };
-        this.assign(c, this.take());
+        this.assign(c, null);
         this.dressCard(c);
         c.a = a + this.ext(c) / 2;
         a += this.ext(c) + this.gap();
@@ -737,6 +737,8 @@ export class FallEngine implements EngineView {
         this.cards.push(c);
       }
     }
+    // hand out the photos after every card exists, so a small set spreads over all the lanes
+    this.fillEmpty();
     this.applyRadius();
   }
 
@@ -754,10 +756,16 @@ export class FallEngine implements EngineView {
     }
   }
 
+  /**
+   * Put free photos on empty cards. With fewer photos than cards, the gaps are spread out: each photo goes to
+   * the lane with the smallest share of photos, on the empty card furthest from that lane's other photos,
+   * instead of filling the first lanes and leaving the last ones empty.
+   */
   private fillEmpty() {
     let changed = false;
-    for (const c of this.cards) {
-      if (c.photoId || c.claimed) continue;
+    for (;;) {
+      const c = this.emptiestSpot();
+      if (!c) break;
       const id = this.take();
       if (!id) break;
       this.assign(c, id);
@@ -765,6 +773,32 @@ export class FallEngine implements EngineView {
       changed = true;
     }
     if (changed) for (const l of this.lanes) this.restack(l);
+  }
+
+  private emptiestSpot(): Card | null {
+    let best: Card | null = null;
+    let bestShare = Infinity;
+    let bestRoom = -Infinity;
+    for (const lane of this.lanes) {
+      const open = lane.cards.filter((c) => !c.photoId && !c.claimed);
+      if (!open.length) continue;
+      const share = lane.cards.filter((c) => c.photoId).length / lane.cards.length;
+      if (share > bestShare + 1e-9) continue;
+      const filled = lane.cards.filter((c) => c.photoId).map((c) => c.a);
+      // a lane's first photo starts at a different height in each lane, so the gaps don't line up in rows
+      const pool = filled.length ? open : [[...open].sort((x, y) => x.a - y.a)[Math.floor(((lane.index * 0.618) % 1) * open.length)]];
+      for (const c of pool) {
+        // distance to the nearest photo in this lane; an empty lane counts every card as wide open
+        const room = filled.length ? Math.min(...filled.map((a) => Math.abs(a - c.a))) : Infinity;
+        const better = share < bestShare - 1e-9 || room > bestRoom + 1e-6;
+        if (better) {
+          best = c;
+          bestShare = share;
+          bestRoom = room;
+        }
+      }
+    }
+    return best;
   }
 
   /** Re-space a lane after its photos changed shape: the one furthest along stays, the rest line up behind it. */
