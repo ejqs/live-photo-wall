@@ -320,15 +320,16 @@ const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
     engineRef.current?.setGrid(manifest.wall.cols, manifest.wall.rows);
   }, [manifest.wall.cols, manifest.wall.rows]);
 
-  // the QR card and protected layers push falling photos aside; safe zones keep new photos out
+  // protected layers push falling photos aside; the QR card doesn't (photos pass under it), but a new photo never grows over it;
+  // safe zones keep new photos out
   const qrHidden = !!hideQr || !manifest.wall.showQr;
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
     const measure = () => {
-      engineRef.current?.setObstacles(boxes(root, `${COVER_SELECTOR}, ${QR_SELECTOR}`));
+      engineRef.current?.setObstacles(boxes(root, `${COVER_SELECTOR}:not(${QR_SELECTOR})`));
       engineRef.current?.setSafe(boxes(root, SAFE_SELECTOR));
-      engineRef.current?.setAvoid(boxes(root, TEXT_SELECTOR));
+      engineRef.current?.setAvoid(boxes(root, `${TEXT_SELECTOR}, ${QR_SELECTOR}`));
     };
     const ro = new ResizeObserver(measure);
     ro.observe(root);

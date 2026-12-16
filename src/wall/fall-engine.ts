@@ -172,12 +172,12 @@ export class FallEngine implements EngineView {
     this.build();
   }
 
-  /** The QR card and protected layers: photos bend around them and new photos never cover them. */
+  /** Protected layers: photos bend around them and new photos never cover them. */
   setObstacles(boxes: Box[]) {
     this.obstacles = boxes;
   }
 
-  /** Text and image layers: a new photo grows somewhere else so it isn't hidden behind them (other photos still pass under). */
+  /** Text, image and QR layers: a new photo grows somewhere else so it isn't hidden behind them (other photos still pass under). */
   setAvoid(boxes: Box[]) {
     this.avoid = boxes;
   }
@@ -585,23 +585,31 @@ export class FallEngine implements EngineView {
     this.spots = this.spots.filter((x) => x !== s);
   }
 
-  /** The photo the new photo glides into: the nearest one well inside the wall that isn't taken. */
+  /**
+   * The card the new photo shrinks into and falls on with: the nearest one well inside the wall that isn't taken.
+   * An empty card (a gap, on a wall with few photos) counts too, and is preferred a little since no photo
+   * leaves the wall for it. Only when no card is well inside does it settle for one anywhere on screen, so the
+   * big photo always shrinks back into the fall instead of fading away.
+   */
   private nearestCard(s: Spot): Card | null {
-    let best: Card | null = null;
-    let bd = Infinity;
     const len = this.alongLen();
-    for (const c of this.cards) {
-      if (c.claimed || !c.photoId) continue;
-      const e = this.ext(c);
-      if (c.a < e || c.a > len - e * 1.5) continue;
-      const pos = this.screen(c);
-      const d = Math.hypot(pos.x + c.ox - s.x, pos.y + c.oy - s.y);
-      if (d < bd) {
-        bd = d;
-        best = c;
+    const pick = (ok: (c: Card, e: number) => boolean) => {
+      let best: Card | null = null;
+      let bd = Infinity;
+      for (const c of this.cards) {
+        if (c.claimed || this.spots.some((o) => o !== s && o.join === c)) continue;
+        const e = this.ext(c);
+        if (!ok(c, e)) continue;
+        const pos = this.screen(c);
+        const d = Math.hypot(pos.x + c.ox - s.x, pos.y + c.oy - s.y) * (c.photoId ? 1 : 0.8);
+        if (d < bd) {
+          bd = d;
+          best = c;
+        }
       }
-    }
-    return best;
+      return best;
+    };
+    return pick((c, e) => c.a >= e && c.a <= len - e * 1.5) ?? pick((c, e) => c.a > -e / 2 && c.a < len);
   }
 
   // ---------- rotation ----------
