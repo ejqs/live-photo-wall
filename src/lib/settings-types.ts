@@ -115,6 +115,8 @@ export type CountdownLayer = LayerBase & {
   type: "countdown";
   /** ISO time it counts down to; null until the host picks one */
   target: string | null;
+  /** appear only this many minutes before the target; 0 or missing = on screen all along */
+  showMinutes?: number;
   /** small line above the numbers, e.g. "Countdown to midnight" */
   label: string;
   /** shown at zero; empty hides the countdown right away */
