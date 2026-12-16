@@ -186,9 +186,24 @@ const GridPlayer = forwardRef<PlayerHandle, PlayerProps>(function GridPlayer(
     };
     const ro = new ResizeObserver(measure);
     ro.observe(root);
-    root.querySelectorAll(`${COVER_SELECTOR}, ${SAFE_SELECTOR}`).forEach((e) => ro.observe(e));
+    const watch = () => root.querySelectorAll(`${COVER_SELECTOR}, ${SAFE_SELECTOR}`).forEach((e) => ro.observe(e));
+    watch();
     measure();
-    return () => ro.disconnect();
+    // a countdown can appear or disappear on its own: measure again (and once more after it eases in)
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const mo = new MutationObserver(() => {
+      watch();
+      measure();
+      clearTimeout(t);
+      t = setTimeout(measure, 1400);
+    });
+    const overlay = root.querySelector("[data-lpw-overlay]");
+    if (overlay) mo.observe(overlay, { childList: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      clearTimeout(t);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [manifest.design, manifest.wall.cols, manifest.wall.rows, qrHidden]);
 
@@ -316,9 +331,24 @@ const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
     };
     const ro = new ResizeObserver(measure);
     ro.observe(root);
-    root.querySelectorAll(`${COVER_SELECTOR}, ${QR_SELECTOR}, ${SAFE_SELECTOR}, ${TEXT_SELECTOR}`).forEach((e) => ro.observe(e));
+    const watch = () => root.querySelectorAll(`${COVER_SELECTOR}, ${QR_SELECTOR}, ${SAFE_SELECTOR}, ${TEXT_SELECTOR}`).forEach((e) => ro.observe(e));
+    watch();
     measure();
-    return () => ro.disconnect();
+    // a countdown can appear or disappear on its own: measure again (and once more after it eases in)
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const mo = new MutationObserver(() => {
+      watch();
+      measure();
+      clearTimeout(t);
+      t = setTimeout(measure, 1400);
+    });
+    const overlay = root.querySelector("[data-lpw-overlay]");
+    if (overlay) mo.observe(overlay, { childList: true });
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      clearTimeout(t);
+    };
   }, [manifest.design, manifest.wall.cols, manifest.wall.rows, qrHidden]);
 
   useEffect(() => {

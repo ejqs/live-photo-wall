@@ -47,7 +47,7 @@ export function DesignOverlay({
   onLayerPointerDown?: (e: ReactPointerEvent<HTMLElement>, layer: DesignLayer) => void;
 }) {
   return (
-    <div className="pointer-events-none absolute inset-0 z-10" style={{ containerType: "size" }}>
+    <div data-lpw-overlay="" className="pointer-events-none absolute inset-0 z-10" style={{ containerType: "size" }}>
       {design.layers.map((layer) => {
         if (layer.hidden) return null;
         if (layer.type === "qr" && hideQr) return null;

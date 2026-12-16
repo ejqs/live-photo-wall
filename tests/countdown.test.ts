@@ -34,3 +34,16 @@ describe("countdownState", () => {
     expect(countdownState({ ...layer, target: null }, T).phase).toBe("unset");
   });
 });
+
+describe("countdown on cue", () => {
+  const cue = { ...layer, showMinutes: 10 };
+  it("stays hidden until its minutes before the target", () => {
+    expect(countdownState(cue, T - 11 * 60_000).phase).toBe("waiting");
+    expect(countdownState(cue, T - 10 * 60_000 - 1000).phase).toBe("waiting");
+    expect(countdownState(cue, T - 10 * 60_000).phase).toBe("before");
+    expect(countdownState(cue, T).phase).toBe("end");
+  });
+  it("shows all along without a cue", () => {
+    expect(countdownState({ ...layer, showMinutes: 0 }, T - 30 * 86400_000).phase).toBe("before");
+  });
+});

@@ -27,9 +27,9 @@ function syncClock() {
 }
 export const wallNow = () => Date.now() + offset;
 
-/** The current time, ticking on each whole second. */
+/** The current time, ticking on each whole second. Null on the server and the first client render, so they match. */
 function useSecondTick() {
-  const [now, setNow] = useState(() => wallNow());
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
     syncClock();
     let t: ReturnType<typeof setTimeout>;
@@ -43,6 +43,8 @@ function useSecondTick() {
   }, []);
   return now;
 }
+
+const CD_CSS = "@keyframes lpw-cd-in{from{opacity:0;transform:translate(var(--lpw-cd-x),-50%) scale(.92)}to{opacity:1;transform:translate(var(--lpw-cd-x),-50%)}}";
 
 function rgba(hex: string, a: number) {
   const n = parseInt(hex.replace("#", "").slice(0, 6), 16) || 0;
@@ -77,9 +79,11 @@ export function Countdown({
   editing?: boolean;
 }) {
   const now = useSecondTick();
+  if (now === null) return null;
   let state = countdownState(layer, now);
+  if (editing && state.phase === "waiting") state = countdownState({ ...layer, showMinutes: 0 }, now);
   if (editing && (state.phase === "gone" || state.phase === "unset")) state = state.phase === "gone" && layer.endText.trim() ? { phase: "end" } : { phase: "before", parts: [{ value: "00", unit: "minutes" }, { value: "00", unit: "seconds" }] };
-  if (state.phase === "gone" || state.phase === "unset") return null;
+  if (state.phase === "gone" || state.phase === "unset" || state.phase === "waiting") return null;
 
   const size = layer.size;
   const shift = layer.align === "left" ? "0%" : layer.align === "right" ? "-100%" : "-50%";
@@ -99,18 +103,22 @@ export function Countdown({
         left: `${layer.x}%`,
         top: `${layer.y}%`,
         transform: `translate(${shift}, -50%)`,
+        ["--lpw-cd-x" as string]: shift,
         alignItems: items,
         gap: `${size * 0.08}cqh`,
         fontFamily,
         color: layer.color,
         textShadow,
         lineHeight: 1,
+        // ease in when it appears on cue
+        animation: editing ? undefined : "lpw-cd-in 1.2s cubic-bezier(.2,.8,.2,1) both",
         whiteSpace: "nowrap",
         ...(layer.card
           ? { background: rgba(layer.cardColor, layer.cardOpacity), padding: `${size * 0.3}cqh ${size * 0.5}cqh`, borderRadius: `${size * 0.25}cqh` }
           : null),
       }}
     >
+      <style>{CD_CSS}</style>
       {layer.label && state.phase === "before" && <span style={{ ...small, fontSize: `${size * 0.28}cqh` }}>{layer.label}</span>}
       {state.phase === "end" ? (
         <span style={{ fontSize: `${size * 0.8}cqh`, fontWeight: layer.weight, whiteSpace: "pre", textAlign: layer.align }}>{layer.endText}</span>

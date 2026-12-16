@@ -137,6 +137,7 @@ export function DesignEditor({
                       label: "Countdown",
                       endText: "It's time!",
                       endMinutes: 5,
+                      showMinutes: 0,
                       style: "clock",
                       font: "display",
                       size: 18,
@@ -404,7 +405,7 @@ export function DesignEditor({
                       <span className={cn("min-w-0 flex-1 truncate", l.hidden && "text-muted-foreground line-through")}>
                         {l.name || l.type}
                         {l.type === "text" && <span className="ml-1.5 text-xs text-muted-foreground">“{l.text.slice(0, 20)}”</span>}
-                        {l.type === "countdown" && <span className="ml-1.5 text-xs text-muted-foreground">{l.target ? formatTarget(l.target) : "no time set"}</span>}
+                        {l.type === "countdown" && <span suppressHydrationWarning className="ml-1.5 text-xs text-muted-foreground">{l.target ? formatTarget(l.target) : "no time set"}</span>}
                       </span>
                       <Button size="icon-xs" variant="ghost" title="Move up" onClick={(e) => (e.stopPropagation(), move(l.id, 1))}>
                         <ArrowUpIcon />
@@ -491,6 +492,20 @@ export function DesignEditor({
 }
 
 const LAYER_TITLES: Record<DesignLayer["type"], string> = { text: "Text", image: "Image", qr: "QR card", dim: "Dim", zone: "Safe zone", gradient: "Gradient overlay", countdown: "Countdown" };
+
+/** When a countdown appears, in minutes before its time (0 = all along). */
+const SHOW_FROM: [number, string][] = [
+  [0, "All the time"],
+  [1, "1 minute before"],
+  [5, "5 minutes before"],
+  [10, "10 minutes before"],
+  [15, "15 minutes before"],
+  [30, "30 minutes before"],
+  [60, "1 hour before"],
+  [120, "2 hours before"],
+  [360, "6 hours before"],
+  [1440, "1 day before"],
+];
 
 /** The next whole hour, an hour from now at the earliest: a placeholder the host changes. */
 function defaultTarget() {
@@ -702,6 +717,22 @@ function LayerProps({
                 <FieldDescription>
                   In your time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}). The photos keep playing behind it, and every wall shows the same second because it follows the server&apos;s clock.
                 </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel>Show it on the wall</FieldLabel>
+                <Select value={String(layer.showMinutes ?? 0)} onValueChange={(v) => patch({ showMinutes: Number(v) })}>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {SHOW_FROM.map(([m, label]) => (
+                      <SelectItem key={m} value={String(m)}>
+                        {label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <FieldDescription>Until then the wall plays as usual, and the countdown eases in on cue. The editor always shows it so you can place it.</FieldDescription>
               </Field>
               <Field>
                 <FieldLabel htmlFor="cd-label">Line above the numbers</FieldLabel>

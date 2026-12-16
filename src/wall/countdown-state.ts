@@ -4,17 +4,20 @@ export type CountdownState =
   | { phase: "before"; parts: { value: string; unit: string }[] }
   | { phase: "end" }
   | { phase: "gone" }
+  /** not on screen yet: it appears `showMinutes` before the target */
+  | { phase: "waiting" }
   | { phase: "unset" };
 
 /**
  * What a countdown shows at `now`. Units shrink as time runs out: days drop at the last day,
  * hours drop at the last hour, so the final minutes read as a big "04:59".
  */
-export function countdownState(layer: Pick<CountdownLayer, "target" | "endText" | "endMinutes">, now: number): CountdownState {
+export function countdownState(layer: Pick<CountdownLayer, "target" | "endText" | "endMinutes" | "showMinutes">, now: number): CountdownState {
   const target = layer.target ? Date.parse(layer.target) : NaN;
   if (!Number.isFinite(target)) return { phase: "unset" };
   // round up, so "00:01" is on screen for the last second and zero lands exactly on the target
   const left = Math.ceil((target - now) / 1000);
+  if (layer.showMinutes && left > layer.showMinutes * 60) return { phase: "waiting" };
   if (left <= 0) {
     if (!layer.endText.trim()) return { phase: "gone" };
     if (layer.endMinutes > 0 && now - target >= layer.endMinutes * 60_000) return { phase: "gone" };

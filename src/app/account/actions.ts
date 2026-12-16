@@ -310,6 +310,7 @@ const Layer = z.discriminatedUnion("type", [
     label: z.string().max(80),
     endText: z.string().max(120),
     endMinutes: z.number().int().min(0).max(24 * 60),
+    showMinutes: z.number().int().min(0).max(7 * 24 * 60).optional(),
     style: z.enum(["clock", "units"]),
     font: z.string().max(60),
     size: z.number().min(1).max(60),
