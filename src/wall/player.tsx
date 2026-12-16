@@ -226,7 +226,7 @@ const GridPlayer = forwardRef<PlayerHandle, PlayerProps>(function GridPlayer(
       <style dangerouslySetInnerHTML={{ __html: ENGINE_CSS }} />
       <FontFaces fonts={manifest.fonts} />
       <div ref={gridRef} className="absolute inset-0" style={{ isolation: "isolate" }} />
-      <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} grid={manifest.wall} />
+      <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} hideCountdowns={mode === "render"} grid={manifest.wall} />
     </div>
   );
 });
@@ -354,7 +354,7 @@ const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
       <style dangerouslySetInnerHTML={{ __html: FALL_CSS }} />
       <FontFaces fonts={manifest.fonts} />
       <div ref={stageRef} className="absolute inset-0" style={{ isolation: "isolate" }} />
-      <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} grid={manifest.wall} />
+      <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} hideCountdowns={mode === "render"} grid={manifest.wall} />
     </div>
   );
 });

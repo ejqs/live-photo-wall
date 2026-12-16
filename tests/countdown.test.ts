@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+import { countdownState } from "@/wall/countdown-state";
+
+const target = "2026-12-31T16:00:00.000Z";
+const T = Date.parse(target);
+const layer = { target, endText: "Happy new year!", endMinutes: 5 };
+const show = (now: number) => {
+  const s = countdownState(layer, now);
+  return s.phase === "before" ? s.parts.map((p) => p.value).join(":") : s.phase;
+};
+
+describe("countdownState", () => {
+  it("drops days and hours as they run out", () => {
+    expect(show(T - (2 * 86400 + 4 * 3600 + 12 * 60 + 9) * 1000)).toBe("2:04:12:09");
+    expect(show(T - (4 * 3600 + 5 * 60) * 1000)).toBe("4:05:00");
+    expect(show(T - (4 * 60 + 59) * 1000)).toBe("4:59");
+    expect(show(T - 9000)).toBe("0:09");
+  });
+  it("rounds up so zero lands on the target", () => {
+    expect(show(T - 200)).toBe("0:01");
+    expect(show(T)).toBe("end");
+  });
+  it("shows the end text for its minutes, then hides", () => {
+    expect(show(T + 4 * 60_000)).toBe("end");
+    expect(show(T + 5 * 60_000)).toBe("gone");
+    expect(countdownState({ ...layer, endMinutes: 0 }, T + 86400_000).phase).toBe("end");
+    expect(countdownState({ ...layer, endText: " " }, T).phase).toBe("gone");
+  });
+  it("names units", () => {
+    const s = countdownState(layer, T - (86400 + 3600 + 61) * 1000);
+    expect(s.phase === "before" && s.parts.map((p) => p.unit)).toEqual(["day", "hour", "minute", "second"]);
+  });
+  it("is unset without a time", () => {
+    expect(countdownState({ ...layer, target: null }, T).phase).toBe("unset");
+  });
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDownIcon, ArrowUpIcon, BlendIcon, EyeIcon, EyeOffIcon, ImageIcon, QrCodeIcon, ShieldIcon, SquareIcon, Trash2Icon, TypeIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, BlendIcon, EyeIcon, EyeOffIcon, ImageIcon, QrCodeIcon, ShieldIcon, SquareIcon, TimerIcon, Trash2Icon, TypeIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useTransition, type PointerEvent as ReactPointerEvent } from "react";
 import { toast } from "sonner";
 import { deleteAsset, publishDesign, saveDesignDraft } from "@/app/account/actions";
@@ -9,7 +9,7 @@ import { ColorRow, isHex, SliderRow, SwitchRow } from "@/components/admin/contro
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -128,7 +128,29 @@ export function DesignEditor({
               ? { ...base, type, name: "Safe zone", x: 50, y: 50, w: 30, h: 30 }
               : type === "gradient"
                 ? { ...base, type, name: "Gradient", kind: "linear", angle: 0, from: "#000000", fromOpacity: 0.8, to: "#000000", toOpacity: 0, start: 0, end: 60 }
-                : { ...base, type, name: "Dim", amount: 0.4, mode: "even" };
+                : type === "countdown"
+                  ? {
+                      ...base,
+                      type,
+                      name: "Countdown",
+                      target: defaultTarget(),
+                      label: "Countdown",
+                      endText: "It's time!",
+                      endMinutes: 5,
+                      style: "clock",
+                      font: "display",
+                      size: 18,
+                      weight: 400,
+                      color: "#ffffff",
+                      shadow: true,
+                      card: true,
+                      cardColor: "#000000",
+                      cardOpacity: 0.45,
+                      align: "center",
+                      x: 50,
+                      y: 50,
+                    }
+                  : { ...base, type, name: "Dim", amount: 0.4, mode: "even" };
     // fades go under the text and QR, like the dim
     const under = type === "dim" || type === "gradient";
     setDesign((d) => {
@@ -360,6 +382,9 @@ export function DesignEditor({
                 <Button size="icon-sm" variant="ghost" title="Add gradient overlay" onClick={() => add("gradient")}>
                   <BlendIcon />
                 </Button>
+                <Button size="icon-sm" variant="ghost" title="Add countdown" onClick={() => add("countdown")}>
+                  <TimerIcon />
+                </Button>
                 <Button size="icon-sm" variant="ghost" title="Add safe zone" onClick={() => add("zone")}>
                   <ShieldIcon />
                 </Button>
@@ -379,6 +404,7 @@ export function DesignEditor({
                       <span className={cn("min-w-0 flex-1 truncate", l.hidden && "text-muted-foreground line-through")}>
                         {l.name || l.type}
                         {l.type === "text" && <span className="ml-1.5 text-xs text-muted-foreground">“{l.text.slice(0, 20)}”</span>}
+                        {l.type === "countdown" && <span className="ml-1.5 text-xs text-muted-foreground">{l.target ? formatTarget(l.target) : "no time set"}</span>}
                       </span>
                       <Button size="icon-xs" variant="ghost" title="Move up" onClick={(e) => (e.stopPropagation(), move(l.id, 1))}>
                         <ArrowUpIcon />
@@ -441,7 +467,7 @@ export function DesignEditor({
                         title="Delete"
                         onClick={() =>
                           start(async () => {
-                            const used = design.layers.some((l) => (l.type === "text" && l.font === a.id) || (l.type === "image" && l.assetId === a.id) || (l.type === "qr" && l.logoAssetId === a.id));
+                            const used = design.layers.some((l) => ((l.type === "text" || l.type === "countdown") && l.font === a.id) || (l.type === "image" && l.assetId === a.id) || (l.type === "qr" && l.logoAssetId === a.id));
                             if (used && !confirm(`"${a.name}" is used in the design. Delete it anyway?`)) return;
                             const r = await deleteAsset(a.id);
                             if (!r.ok) toast.error(r.error);
@@ -464,7 +490,52 @@ export function DesignEditor({
   );
 }
 
-const LAYER_TITLES: Record<DesignLayer["type"], string> = { text: "Text", image: "Image", qr: "QR card", dim: "Dim", zone: "Safe zone", gradient: "Gradient overlay" };
+const LAYER_TITLES: Record<DesignLayer["type"], string> = { text: "Text", image: "Image", qr: "QR card", dim: "Dim", zone: "Safe zone", gradient: "Gradient overlay", countdown: "Countdown" };
+
+/** The next whole hour, an hour from now at the earliest: a placeholder the host changes. */
+function defaultTarget() {
+  const d = new Date(Date.now() + 60 * 60_000);
+  d.setMinutes(0, 0, 0);
+  d.setHours(d.getHours() + 1);
+  return d.toISOString();
+}
+
+function formatTarget(iso: string) {
+  return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+/** ISO time -> the value a datetime-local input wants, in this browser's time zone. */
+function toLocalInput(iso: string | null) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+}
+
+function FontSelect({ value, onChange, fonts }: { value: string; onChange: (v: string) => void; fonts: AssetItem[] }) {
+  return (
+    <Field>
+      <FieldLabel>Font</FieldLabel>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {Object.entries(SYSTEM_FONTS).map(([k, f]) => (
+            <SelectItem key={k} value={k}>
+              {f.label}
+            </SelectItem>
+          ))}
+          {fonts.map((f) => (
+            <SelectItem key={f.id} value={f.id}>
+              {f.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  );
+}
 
 function LayerProps({
   layer,
@@ -612,6 +683,81 @@ function LayerProps({
               <ColorRow label="Card color" value={layer.cardColor} onChange={(cardColor) => isHex(cardColor) && patch({ cardColor })} />
               <ColorRow label="Label color" value={layer.textColor} onChange={(textColor) => isHex(textColor) && patch({ textColor })} />
               <SwitchRow label="Light code on dark" checked={layer.inverse} onChange={(inverse) => patch({ inverse })} hint="Some phones read inverted codes slower. Test it before the event." />
+            </>
+          )}
+          {layer.type === "countdown" && (
+            <>
+              <Field>
+                <FieldLabel htmlFor="cd-target">Counts down to</FieldLabel>
+                <Input
+                  id="cd-target"
+                  type="datetime-local"
+                  step={1}
+                  value={toLocalInput(layer.target)}
+                  onChange={(e) => {
+                    const d = new Date(e.target.value);
+                    patch({ target: e.target.value && !Number.isNaN(d.getTime()) ? d.toISOString() : null });
+                  }}
+                />
+                <FieldDescription>
+                  In your time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}). The photos keep playing behind it, and every wall shows the same second because it follows the server&apos;s clock.
+                </FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="cd-label">Line above the numbers</FieldLabel>
+                <Input id="cd-label" value={layer.label} maxLength={80} placeholder="e.g. Countdown to midnight" onChange={(e) => patch({ label: e.target.value })} />
+              </Field>
+              <Field>
+                <FieldLabel>Look</FieldLabel>
+                <ToggleGroup type="single" variant="outline" size="sm" value={layer.style} onValueChange={(v) => v && patch({ style: v as "clock" | "units" })}>
+                  <ToggleGroupItem value="clock">Clock 01:23:45</ToggleGroupItem>
+                  <ToggleGroupItem value="units">Numbers with units</ToggleGroupItem>
+                </ToggleGroup>
+                <FieldDescription>Days and hours drop off as they run out, so the last minutes read as a big 4:59.</FieldDescription>
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="cd-end">At zero, show</FieldLabel>
+                <Textarea id="cd-end" rows={2} value={layer.endText} maxLength={120} placeholder="Leave empty to hide the countdown at zero" onChange={(e) => patch({ endText: e.target.value })} />
+              </Field>
+              {layer.endText.trim() && (
+                <SliderRow
+                  label="Then hide it after"
+                  min={0}
+                  max={120}
+                  step={1}
+                  value={layer.endMinutes}
+                  onChange={(endMinutes) => patch({ endMinutes })}
+                  format={(v) => (v === 0 ? "Never" : `${v} min`)}
+                  hint="Never keeps the message up until you hide or remove the layer."
+                />
+              )}
+              <FontSelect value={layer.font} onChange={(font) => patch({ font })} fonts={fonts} />
+              <SliderRow label="Size" min={1} max={60} step={0.5} value={layer.size} onChange={(size) => patch({ size })} format={pct} hint="Height of the numbers, in percent of the wall's height." />
+              <SliderRow label="Weight" min={100} max={900} step={100} value={layer.weight} onChange={(weight) => patch({ weight })} />
+              <ColorRow label="Color" value={layer.color} onChange={(color) => isHex(color) && patch({ color })} />
+              <Field>
+                <FieldLabel>Align</FieldLabel>
+                <ToggleGroup type="single" variant="outline" size="sm" value={layer.align} onValueChange={(v) => v && patch({ align: v as "left" | "center" | "right" })}>
+                  <ToggleGroupItem value="left">Left</ToggleGroupItem>
+                  <ToggleGroupItem value="center">Center</ToggleGroupItem>
+                  <ToggleGroupItem value="right">Right</ToggleGroupItem>
+                </ToggleGroup>
+              </Field>
+              <SwitchRow label="Shadow" checked={layer.shadow} onChange={(shadow) => patch({ shadow })} />
+              <SwitchRow label="Panel behind it" checked={layer.card} onChange={(card) => patch({ card })} hint="A soft see-through panel, so the numbers read over busy photos." />
+              {layer.card && (
+                <>
+                  <ColorRow label="Panel color" value={layer.cardColor} onChange={(cardColor) => isHex(cardColor) && patch({ cardColor })} />
+                  <SliderRow label="Panel opacity" min={0} max={1} step={0.01} value={layer.cardOpacity} onChange={(cardOpacity) => patch({ cardOpacity })} format={(v) => `${Math.round(v * 100)}%`} />
+                </>
+              )}
+              <SwitchRow
+                label="Keep guest photos out from under it"
+                checked={!!layer.protect}
+                onChange={(protect) => patch({ protect })}
+                hint="Cells this covers only play roster photos, so a guest's photo is never hidden behind it. They're marked Roster only above."
+              />
+              <p className="text-xs text-muted-foreground">The countdown is left out of the after-event video.</p>
             </>
           )}
           {layer.type === "zone" && (
