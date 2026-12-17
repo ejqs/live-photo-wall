@@ -66,6 +66,7 @@ export async function buildManifest(wall: typeof walls.$inferSelect): Promise<Wa
     playlist: s.playlist,
     qrUrl,
     countdowns: s.live.countdowns,
+    recap: s.live.recap,
     fonts: assetRows.filter((a) => a.kind === "font").map((a) => ({ id: a.id, family: `lpw-${a.id.slice(0, 8)}`, url: assetUrl(a.id) })),
     assets: Object.fromEntries(assetRows.filter((a) => a.kind === "image").map((a) => [a.id, assetUrl(a.id)])),
     photos: list.map((p) => ({

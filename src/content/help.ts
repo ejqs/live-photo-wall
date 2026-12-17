@@ -99,6 +99,31 @@ The full instructions are below for reference.
 `,
   },
   {
+    slug: "recap",
+    title: "Recap video (same-day edit)",
+    summary: "Highlight moments, roster and guest photos, played at the end of the night.",
+    body: `
+The [Recap video](/account/recap) page puts together a short film of the event from **scenes** that play in order, each fading into the next:
+
+- **Title card**: text on a color or one of your Design images. Use it to open, to start a chapter, or to say thank you.
+- **Highlight moment**: one photo you pick (roster or guest), big, with a line of text such as "The first dance". The camera moves slowly over it.
+- **Photos**: a run of the guests' photos, the roster, everyone's, or photos you hand-pick in order. Pick a style:
+  - **Slideshow**: one photo at a time, full screen.
+  - **Collage**: photos drop onto the screen like prints on a table, up to 7 at a time, with names and captions.
+  - **Mosaic**: every photo at once in one big grid. A good ending.
+
+Guest photos approved for the wall join their scenes on their own, so you can build the recap before the event and it fills up as the night goes on. Photos taken off the wall are left out.
+
+**Music.** Upload an MP3 or M4A under *Look & music*. It loops if the recap is longer and fades out at the end. Only use music you have the rights to play.
+
+**Showing it.** Save first: everything below plays the saved recap.
+
+- **Play on every wall** (on the Recap page, or the **Recap video** panel of \`/wall/stats\`) starts it on all walls together about 8 seconds later. When it ends the walls go back to the photos. Walls usually play it without sound, because browsers block music until someone clicks on the page.
+- **Open full screen player** plays it with sound on the computer you click Play on. Connect that one to the speakers. Space pauses, R starts over, F is full screen.
+- **Render MP4** makes a video file on the worker service, like the wall video, with the music mixed in. The link lasts 7 days.
+`,
+  },
+  {
     slug: "after-the-event",
     title: "After the event",
     summary: "Download everything, the video, retention.",

@@ -28,6 +28,9 @@ import {
 } from "@/lib/settings";
 import { storage } from "@/lib/storage";
 import { checkEffect } from "@/wallmotion";
+import { setRecapLive } from "@/lib/recap";
+import { RecapSchema, RecapSize } from "@/recap/schema";
+import type { RecapSettings } from "@/recap/types";
 
 type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
 
@@ -630,14 +633,16 @@ export async function teamInviteLink(userId: string) {
 
 // ---------------- exports ----------------
 
-export async function requestExport(kind: "zip" | "mp4", options: Record<string, unknown>) {
+export async function requestExport(kind: "zip" | "mp4" | "recap", options: Record<string, unknown>) {
   return run(
     "admin",
     async (me) => {
-      const k = z.enum(["zip", "mp4"]).parse(kind);
+      const k = z.enum(["zip", "mp4", "recap"]).parse(kind);
       const opts =
         k === "zip"
           ? z.object({ guests: z.boolean(), roster: z.boolean(), hidden: z.boolean() }).parse(options)
+          : k === "recap"
+            ? z.object({ size: RecapSize }).parse(options)
           : z
               .object({
                 length: z.enum(["all", "180", "60", "30"]),
@@ -658,8 +663,27 @@ export async function requestExport(kind: "zip" | "mp4", options: Record<string,
       }
       return row.id;
     },
-    ["/account"],
+    ["/account", "/account/recap"],
   );
+}
+
+// ---------------- recap (same-day edit) ----------------
+
+export async function saveRecap(recap: RecapSettings) {
+  return run(
+    "admin",
+    async (me) => {
+      const parsed = RecapSchema.parse(recap);
+      const next = await updateSetting(me.eventId, "recap", (cur) => ({ ...parsed, version: cur.version + 1 }));
+      return next.version;
+    },
+    ["/account/recap"],
+  );
+}
+
+/** Play the saved recap on every wall (after a short lead), or stop it. */
+export async function playRecapOnWalls(play: boolean) {
+  return run("admin", async (me) => await setRecapLive(me.eventId, !!play), ["/account/recap"]);
 }
 
 export async function deleteExport(id: string) {
@@ -673,7 +697,7 @@ export async function deleteExport(id: string) {
       if (row?.key) await storage().delete(row.key).catch(() => {});
       publish({ eventId: me.eventId, type: "exports" });
     },
-    ["/account"],
+    ["/account", "/account/recap"],
   );
 }
 

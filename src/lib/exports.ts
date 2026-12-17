@@ -78,7 +78,7 @@ export async function runZipExport(id: string) {
 
 export async function latestExports(eventId: string) {
   const rows = await db.select().from(exportsTable).where(eq(exportsTable.eventId, eventId)).orderBy(asc(exportsTable.createdAt));
-  const by: Record<"zip" | "mp4", typeof rows[number] | null> = { zip: null, mp4: null };
+  const by: Record<"zip" | "mp4" | "recap", typeof rows[number] | null> = { zip: null, mp4: null, recap: null };
   for (const r of rows) by[r.kind] = r;
   return by;
 }

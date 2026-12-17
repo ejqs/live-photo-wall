@@ -7,6 +7,7 @@ import { WallPlayer, type PlayerHandle } from "@/wall/player";
 import { STATS_CHANNEL, STATS_VERSION, wallLog, watchdogStore, type LogEntry, type LogKind, type WallCommand, type WallStatsMessage } from "@/wall/stats";
 import { countCached, registerServiceWorker, wallStore } from "@/wall/storage";
 import { imgUrl, type WallManifest } from "@/wall/types";
+import { WallRecap } from "@/recap/wall-recap";
 
 export function WallApp() {
   const router = useRouter();
@@ -453,6 +454,7 @@ export function WallApp() {
           note("skip", `Couldn’t load ${p?.name ? `${p.name}’s photo` : `photo ${p?.hash.slice(0, 6) ?? id.slice(0, 6)}`}, skipped it`);
         }}
       />
+      {key && manifest.recap && <WallRecap key={manifest.recap.startedAt} wallKey={key} live={manifest.recap} />}
       {(showStatus || (ready === 0 && total > 0)) && (
         <div className="fixed bottom-4 left-4 z-50 flex flex-col gap-1 rounded-lg bg-black/75 px-3 py-2 font-mono text-xs text-white">
           <span>
