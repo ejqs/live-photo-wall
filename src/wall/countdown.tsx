@@ -1,14 +1,14 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { CountdownLayer } from "@/lib/settings-types";
-import { countdownState } from "./countdown-state";
+import { shownState, type CountdownMode } from "./countdown-state";
 
 // The wall PC's clock can be off by minutes. Read the server's clock once (from the Date header of
 // a tiny request) and correct by the difference when it's more than a second or two.
 let offset = 0;
 let synced: Promise<void> | null = null;
-function syncClock() {
+export function syncClock() {
   if (synced || typeof window === "undefined") return;
   synced = (async () => {
     try {
@@ -26,6 +26,8 @@ function syncClock() {
   })();
 }
 export const wallNow = () => Date.now() + offset;
+/** ms the server's clock is ahead of this one (0 until synced, or when close enough) */
+export const clockOffset = () => offset;
 
 /** The current time, ticking on each whole second. Null on the server and the first client render, so they match. */
 function useSecondTick() {
@@ -44,7 +46,9 @@ function useSecondTick() {
   return now;
 }
 
-const CD_CSS = "@keyframes lpw-cd-in{from{opacity:0;transform:translate(var(--lpw-cd-x),-50%) scale(.92)}to{opacity:1;transform:translate(var(--lpw-cd-x),-50%)}}";
+const CD_CSS =
+  "@keyframes lpw-cd-in{from{opacity:0;transform:translate(var(--lpw-cd-x),-50%) scale(.92)}to{opacity:1;transform:translate(var(--lpw-cd-x),-50%)}}" +
+  "@keyframes lpw-cd-out{from{opacity:1;transform:translate(var(--lpw-cd-x),-50%)}to{opacity:0;transform:translate(var(--lpw-cd-x),-50%) scale(.96)}}";
 
 function rgba(hex: string, a: number) {
   const n = parseInt(hex.replace("#", "").slice(0, 6), 16) || 0;
@@ -70,6 +74,7 @@ export function Countdown({
   style,
   onPointerDown,
   editing,
+  mode = "auto",
 }: {
   layer: CountdownLayer;
   fontFamily: string;
@@ -77,13 +82,34 @@ export function Countdown({
   onPointerDown?: (e: ReactPointerEvent<HTMLElement>) => void;
   /** in the editor: never disappear, so it can still be selected and moved */
   editing?: boolean;
+  /** show / hide pressed on the stats screen */
+  mode?: CountdownMode;
 }) {
   const now = useSecondTick();
-  if (now === null) return null;
-  let state = countdownState(layer, now);
-  if (editing && state.phase === "waiting") state = countdownState({ ...layer, showMinutes: 0 }, now);
-  if (editing && (state.phase === "gone" || state.phase === "unset")) state = state.phase === "gone" && layer.endText.trim() ? { phase: "end" } : { phase: "before", parts: [{ value: "00", unit: "minutes" }, { value: "00", unit: "seconds" }] };
-  if (state.phase === "gone" || state.phase === "unset" || state.phase === "waiting") return null;
+  // in the editor it's always on screen so it can be placed
+  const live = now === null ? null : shownState(layer, now, editing ? "show" : mode);
+  // when it leaves, keep the last frame up while it fades out
+  const last = useRef(live);
+  const [leaving, setLeaving] = useState<typeof live>(null);
+  const visible = live !== null;
+  /* eslint-disable react-hooks/set-state-in-effect -- the fade-out must start before the frame where the countdown would vanish */
+  useLayoutEffect(() => {
+    if (visible) {
+      setLeaving(null);
+      return;
+    }
+    if (!last.current) return;
+    setLeaving(last.current);
+    last.current = null;
+    const t = setTimeout(() => setLeaving(null), 900);
+    return () => clearTimeout(t);
+  }, [visible]);
+  /* eslint-enable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    if (live) last.current = live;
+  });
+  const state = live ?? leaving;
+  if (!state) return null;
 
   const size = layer.size;
   const shift = layer.align === "left" ? "0%" : layer.align === "right" ? "-100%" : "-50%";
@@ -110,8 +136,8 @@ export function Countdown({
         color: layer.color,
         textShadow,
         lineHeight: 1,
-        // ease in when it appears on cue
-        animation: editing ? undefined : "lpw-cd-in 1.2s cubic-bezier(.2,.8,.2,1) both",
+        // ease in when it appears, fade out when it leaves
+        animation: editing ? undefined : visible ? "lpw-cd-in 1.2s cubic-bezier(.2,.8,.2,1) both" : "lpw-cd-out .8s ease-in both",
         whiteSpace: "nowrap",
         ...(layer.card
           ? { background: rgba(layer.cardColor, layer.cardOpacity), padding: `${size * 0.3}cqh ${size * 0.5}cqh`, borderRadius: `${size * 0.25}cqh` }

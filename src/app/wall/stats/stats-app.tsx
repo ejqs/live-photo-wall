@@ -6,8 +6,11 @@ import { toast } from "sonner";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { CountdownLayer } from "@/lib/settings-types";
 import { cn } from "@/lib/utils";
 import { formatLogLine, STATS_CHANNEL, STATS_VERSION, type LogEntry, type LogKind, type WallCommand, type WallStatsMessage } from "@/wall/stats";
+import { countdownState, shownState, type CountdownMode } from "@/wall/countdown-state";
+import { clockOffset, syncClock } from "@/wall/countdown";
 import { wallStore } from "@/wall/storage";
 import { imgUrl, type WallManifest, type WallPhoto } from "@/wall/types";
 
@@ -281,6 +284,7 @@ export function StatsApp() {
         </div>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
+          <Countdowns manifest={manifest} wallKey={key} now={now} onNote={(m) => send({ type: "note", k: "admin", m })} />
           <Tiles stats={stale ? null : stats} swapRate={swapRate} now={now} />
           <section aria-labelledby="log-h" className="flex min-h-[260px] flex-1 flex-col gap-2.5 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 px-4.5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -509,4 +513,123 @@ function ago(ms: number) {
 }
 function bytes(n: number) {
   return n > 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n < 1e6 ? "<1 MB" : `${Math.round(n / 1e6)} MB`;
+}
+
+/**
+ * Show or hide each countdown on every wall by hand, or leave it on its own timing (Auto). The
+ * choice is saved on the server, so it holds through reloads until someone sets it back to Auto.
+ */
+function Countdowns({ manifest, wallKey, now, onNote }: { manifest: WallManifest | null; wallKey: string | null; now: number; onNote: (m: string) => void }) {
+  const layers = (manifest?.design.layers ?? []).filter((l): l is CountdownLayer => l.type === "countdown" && !l.hidden);
+  // what was just pressed, until the wall's manifest catches up
+  const [pending, setPending] = useState<Record<string, CountdownMode>>({});
+  const [busy, setBusy] = useState<string | null>(null);
+  useEffect(() => syncClock(), []);
+  if (!layers.length) return null;
+  const t = now + clockOffset();
+  const set = async (l: CountdownLayer, mode: CountdownMode) => {
+    if (!wallKey) {
+      toast.error("This window doesn’t know the wall key. Open it on the wall computer.");
+      return;
+    }
+    setBusy(l.id);
+    setPending((p) => ({ ...p, [l.id]: mode }));
+    try {
+      const res = await fetch("/api/wall/countdown", { method: "POST", headers: { "Content-Type": "application/json", "x-wall-key": wallKey }, body: JSON.stringify({ layerId: l.id, mode }) });
+      if (!res.ok) throw new Error();
+      onNote(`${mode === "auto" ? "Set" : mode === "show" ? "Showed" : "Hid"} the countdown “${l.name || "Countdown"}”${mode === "auto" ? " back to its own timing" : " on every wall"}`);
+    } catch {
+      setPending((p) => {
+        const n = { ...p };
+        delete n[l.id];
+        return n;
+      });
+      toast.error("Couldn’t reach the server. Try again.");
+    } finally {
+      setBusy(null);
+      // by then the wall has the new manifest, which is the truth from here on
+      setTimeout(
+        () =>
+          setPending((p) => {
+            const n = { ...p };
+            delete n[l.id];
+            return n;
+          }),
+        10_000,
+      );
+    }
+  };
+  return (
+    <section aria-labelledby="cd-h" className="flex flex-col gap-2.5 rounded-xl border border-zinc-800 bg-zinc-900 px-4.5 py-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="cd-h" className="text-[15px] font-semibold">
+          Countdowns
+        </h2>
+        <span className="text-xs text-zinc-400">Show or hide on every wall now. Auto follows the times set in Design.</span>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {layers.map((l) => {
+          const saved: CountdownMode = manifest?.countdowns?.[l.id] ?? "auto";
+          const mode = pending[l.id] && pending[l.id] !== saved ? pending[l.id] : saved;
+          const on = shownState(l, t, mode) !== null;
+          const auto = countdownState(l, t);
+          const status =
+            mode === "show"
+              ? "Shown by hand"
+              : mode === "hide"
+                ? "Hidden by hand"
+                : auto.phase === "waiting" && l.target && l.showMinutes
+                  ? `Appears at ${clock(Date.parse(l.target) - l.showMinutes * 60_000)}`
+                  : auto.phase === "unset"
+                    ? "No time set"
+                    : auto.phase === "gone"
+                      ? "Finished"
+                      : auto.phase === "end"
+                        ? "Showing the end message"
+                        : "On screen";
+          return (
+            <li key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-zinc-950/60 px-3 py-2.5">
+              <span className={cn("size-2 shrink-0 rounded-full", on ? "bg-emerald-400" : "bg-zinc-600")} aria-hidden />
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-medium">{l.name || "Countdown"}</span>
+                <span className="text-xs text-zinc-400 tabular-nums">
+                  {l.target ? `To ${clock(Date.parse(l.target))}` : "No time set"} · {status}
+                </span>
+              </div>
+              <div role="radiogroup" aria-label={`${l.name || "Countdown"} on the wall`} className="flex gap-0.5 rounded-lg bg-zinc-950 p-0.5">
+                {(
+                  [
+                    ["show", "Show"],
+                    ["hide", "Hide"],
+                    ["auto", "Auto"],
+                  ] as const
+                ).map(([v, label]) => (
+                  <button
+                    key={v}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === v}
+                    disabled={busy === l.id}
+                    onClick={() => mode !== v && set(l, v)}
+                    className={cn(
+                      "rounded-md px-3 py-1 text-xs font-medium disabled:opacity-60",
+                      mode === v ? (v === "show" ? "bg-emerald-500 text-emerald-950" : v === "hide" ? "bg-zinc-200 text-zinc-950" : "bg-zinc-800 text-zinc-50") : "text-zinc-400 hover:text-zinc-200",
+                    )}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function clock(ms: number) {
+  const d = new Date(ms);
+  const today = new Date().toDateString() === d.toDateString();
+  return d.toLocaleString(undefined, today ? { hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }

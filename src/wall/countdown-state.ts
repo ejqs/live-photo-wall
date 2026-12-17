@@ -35,3 +35,22 @@ export function countdownState(layer: Pick<CountdownLayer, "target" | "endText" 
   parts.push({ value: pad(s), unit: s === 1 ? "second" : "seconds" });
   return { phase: "before", parts };
 }
+
+/** "show" / "hide" pressed on the stats screen win over the countdown's own timing; missing = automatic. */
+export type CountdownMode = "auto" | "show" | "hide";
+
+/** What the wall draws: null when nothing is on screen. */
+export function shownState(
+  layer: Pick<CountdownLayer, "target" | "endText" | "endMinutes" | "showMinutes">,
+  now: number,
+  mode: CountdownMode = "auto",
+): Extract<CountdownState, { phase: "before" | "end" }> | null {
+  if (mode === "hide") return null;
+  if (mode === "show") {
+    const s = countdownState({ ...layer, showMinutes: 0, endMinutes: 0 }, now);
+    if (s.phase === "before" || s.phase === "end") return s;
+    return { phase: "before", parts: [{ value: "0", unit: "minutes" }, { value: "00", unit: "seconds" }] };
+  }
+  const s = countdownState(layer, now);
+  return s.phase === "before" || s.phase === "end" ? s : null;
+}

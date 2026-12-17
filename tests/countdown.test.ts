@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countdownState } from "@/wall/countdown-state";
+import { countdownState, shownState } from "@/wall/countdown-state";
 
 const target = "2026-12-31T16:00:00.000Z";
 const T = Date.parse(target);
@@ -45,5 +45,21 @@ describe("countdown on cue", () => {
   });
   it("shows all along without a cue", () => {
     expect(countdownState({ ...layer, showMinutes: 0 }, T - 30 * 86400_000).phase).toBe("before");
+  });
+});
+
+describe("show / hide by hand", () => {
+  const cue = { ...layer, showMinutes: 10 };
+  it("hide wins over the timing", () => {
+    expect(shownState(cue, T - 60_000, "hide")).toBeNull();
+  });
+  it("show brings it up early and keeps the end message", () => {
+    expect(shownState(cue, T - 3600_000, "show")?.phase).toBe("before");
+    expect(shownState(cue, T + 3600_000, "show")?.phase).toBe("end");
+    expect(shownState({ ...cue, endText: "" }, T + 1000, "show")).toEqual({ phase: "before", parts: [{ value: "0", unit: "minutes" }, { value: "00", unit: "seconds" }] });
+  });
+  it("auto follows the timing", () => {
+    expect(shownState(cue, T - 3600_000)).toBeNull();
+    expect(shownState(cue, T - 60_000)?.phase).toBe("before");
   });
 });

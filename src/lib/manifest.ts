@@ -42,7 +42,7 @@ export function activeEffect(motion: MotionSettings) {
 
 export async function buildManifest(wall: typeof walls.$inferSelect): Promise<WallManifest> {
   const eventId = wall.eventId;
-  const s = await getSettings(eventId, ["event", "design", "motion", "playlist", "manifest"]);
+  const s = await getSettings(eventId, ["event", "design", "motion", "playlist", "manifest", "live"]);
   const [list, assetRows, qrUrl] = await Promise.all([
     rotationPhotos(eventId),
     db.select().from(assets).where(eq(assets.eventId, eventId)),
@@ -65,6 +65,7 @@ export async function buildManifest(wall: typeof walls.$inferSelect): Promise<Wa
     motion: { version: s.motion.version, sliders: s.motion.sliders, effect: effect.code, effectName: effect.name, params: effect.params, layout: s.motion.layout, fall: s.motion.fall },
     playlist: s.playlist,
     qrUrl,
+    countdowns: s.live.countdowns,
     fonts: assetRows.filter((a) => a.kind === "font").map((a) => ({ id: a.id, family: `lpw-${a.id.slice(0, 8)}`, url: assetUrl(a.id) })),
     assets: Object.fromEntries(assetRows.filter((a) => a.kind === "image").map((a) => [a.id, assetUrl(a.id)])),
     photos: list.map((p) => ({

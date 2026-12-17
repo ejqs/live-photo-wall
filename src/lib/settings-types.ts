@@ -214,6 +214,7 @@ export type SettingsMap = {
   manifest: { version: number };
   /** First-run setup for a new host. Events created before onboarding existed are marked done by the migration. */
   onboarding: OnboardingSettings;
+  live: LiveSettings;
 };
 
 export type OnboardingSettings = {
@@ -224,6 +225,9 @@ export type OnboardingSettings = {
   checklistHidden: boolean;
 };
 export type SettingsKey = keyof SettingsMap;
+
+/** Live controls from the stats screen. Countdowns: "show" / "hide" by layer id; missing = automatic. */
+export type LiveSettings = { countdowns: Record<string, "show" | "hide"> };
 
 export const DEFAULT_DESIGN: Design = {
   background: "#000000",
@@ -282,6 +286,7 @@ export const DEFAULT_DESIGN: Design = {
 };
 
 export const DEFAULTS: SettingsMap = {
+  live: { countdowns: {} },
   onboarding: { completedAt: null, skipped: false, checklistHidden: false },
   event: { name: "Your Event", endsAt: null, retentionDays: 30, publicUrl: null },
   guest: {
