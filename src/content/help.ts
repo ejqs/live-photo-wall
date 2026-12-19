@@ -35,7 +35,7 @@ A wall is any browser in full screen. For an LED wall, that's the computer conne
 
 **Primary wall.** One wall is the primary. New guest photos land there first, at a time the guest's phone counts down to.
 
-**Stats window.** Open \`/wall/stats\` in a second window on the same computer to see what's coming up next, and to take a photo off the wall in a hurry. Its **Countdowns** panel shows or hides each countdown on every wall right now, with a fade. **Auto** hands it back to the times set in Design. The choice is saved, so it holds if a wall reloads.
+**Stats window.** Open \`/wall/stats\` in a second window on the same computer to see what's coming up next, and to take a photo off the wall in a hurry. Its **Countdowns** panel shows or hides each countdown on every wall right now, with a fade. A countdown set to **a set length, on cue** (say 5 minutes) waits until you press **Start** there, then every wall counts down together; **Restart** starts it over and **Stop** resets it. **Auto** hands it back to the times set in Design. The choice is saved, so it holds if a wall reloads.
 
 **If something looks stuck**, use "Reload" on the Walls page. The wall also reloads itself if nothing has changed for three minutes.
 `,

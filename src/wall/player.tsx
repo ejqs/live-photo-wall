@@ -242,7 +242,7 @@ const GridPlayer = forwardRef<PlayerHandle, PlayerProps>(function GridPlayer(
       <FontFaces fonts={manifest.fonts} />
       <DesignOverlay behind design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={null} />
       <div ref={gridRef} className="absolute inset-0" style={{ isolation: "isolate" }} />
-      <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} hideCountdowns={mode === "render"} countdowns={manifest.countdowns} grid={manifest.wall} />
+      <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} hideCountdowns={mode === "render"} countdowns={manifest.countdowns} timers={manifest.timers} grid={manifest.wall} />
     </div>
   );
 });
@@ -387,7 +387,7 @@ const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
       <FontFaces fonts={manifest.fonts} />
       <DesignOverlay behind design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={null} />
       <div ref={stageRef} className="absolute inset-0" style={{ isolation: "isolate" }} />
-      <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} hideCountdowns={mode === "render"} countdowns={manifest.countdowns} grid={manifest.wall} />
+      <DesignOverlay design={manifest.design} fonts={manifest.fonts} assets={manifest.assets} qrUrl={manifest.qrUrl} hideQr={qrHidden} hideCountdowns={mode === "render"} countdowns={manifest.countdowns} timers={manifest.timers} grid={manifest.wall} />
     </div>
   );
 });

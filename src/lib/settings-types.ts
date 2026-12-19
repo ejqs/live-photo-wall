@@ -114,8 +114,15 @@ export type GradientLayer = LayerBase & {
  */
 export type CountdownLayer = LayerBase & {
   type: "countdown";
+  /**
+   * "time" (or missing): counts down to `target`. "timer": counts down `timerSeconds` from when
+   * someone presses Start on the stats screen, on every wall at once.
+   */
+  mode?: "time" | "timer";
   /** ISO time it counts down to; null until the host picks one */
   target: string | null;
+  /** length of a timer countdown, in seconds (default 5 minutes) */
+  timerSeconds?: number;
   /** appear only this many minutes before the target; 0 or missing = on screen all along */
   showMinutes?: number;
   /** small line above the numbers, e.g. "Countdown to midnight" */
@@ -229,9 +236,13 @@ export type OnboardingSettings = {
 };
 export type SettingsKey = keyof SettingsMap;
 
-/** Live controls from the stats screen. Countdowns: "show" / "hide" by layer id; missing = automatic. */
+/**
+ * Live controls from the stats screen. Countdowns: "show" / "hide" by layer id; missing = automatic.
+ * Timers: when each timer countdown was started (ISO, server clock), by layer id; missing = not started.
+ */
 export type LiveSettings = {
   countdowns: Record<string, "show" | "hide">;
+  timers: Record<string, string>;
   /** the recap is playing on every wall, from this moment (ms epoch, server time); null = not playing */
   recap: { startedAt: number; duration: number } | null;
 };
@@ -293,7 +304,7 @@ export const DEFAULT_DESIGN: Design = {
 };
 
 export const DEFAULTS: SettingsMap = {
-  live: { countdowns: {}, recap: null },
+  live: { countdowns: {}, timers: {}, recap: null },
   recap: DEFAULT_RECAP,
   onboarding: { completedAt: null, skipped: false, checklistHidden: false },
   event: { name: "Your Event", endsAt: null, retentionDays: 30, publicUrl: null },
