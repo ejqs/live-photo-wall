@@ -64,7 +64,7 @@ export async function photoRows(eventId: string): Promise<PhotoRow[]> {
   }));
 }
 
-export type AssetItem = { id: string; kind: "font" | "image"; name: string; url: string; width: number | null; height: number | null; bytes: number };
+export type AssetItem = { id: string; kind: "font" | "image" | "audio"; name: string; url: string; width: number | null; height: number | null; bytes: number };
 
 export async function assetList(eventId: string): Promise<AssetItem[]> {
   const { assets } = await import("@/db/schema");

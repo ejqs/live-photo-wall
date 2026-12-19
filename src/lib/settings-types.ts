@@ -1,3 +1,4 @@
+import { DEFAULT_RECAP, type RecapSettings } from "@/recap/types";
 import { DEFAULT_SLIDERS, type MotionSliders } from "@/wallmotion/types";
 
 /** Built-in fonts. Uploaded fonts are referenced by asset id. */
@@ -215,6 +216,8 @@ export type SettingsMap = {
   /** First-run setup for a new host. Events created before onboarding existed are marked done by the migration. */
   onboarding: OnboardingSettings;
   live: LiveSettings;
+  /** the same-day edit: a recap video made of scenes (Recap page) */
+  recap: RecapSettings;
 };
 
 export type OnboardingSettings = {
@@ -227,7 +230,11 @@ export type OnboardingSettings = {
 export type SettingsKey = keyof SettingsMap;
 
 /** Live controls from the stats screen. Countdowns: "show" / "hide" by layer id; missing = automatic. */
-export type LiveSettings = { countdowns: Record<string, "show" | "hide"> };
+export type LiveSettings = {
+  countdowns: Record<string, "show" | "hide">;
+  /** the recap is playing on every wall, from this moment (ms epoch, server time); null = not playing */
+  recap: { startedAt: number; duration: number } | null;
+};
 
 export const DEFAULT_DESIGN: Design = {
   background: "#000000",
@@ -286,7 +293,8 @@ export const DEFAULT_DESIGN: Design = {
 };
 
 export const DEFAULTS: SettingsMap = {
-  live: { countdowns: {} },
+  live: { countdowns: {}, recap: null },
+  recap: DEFAULT_RECAP,
   onboarding: { completedAt: null, skipped: false, checklistHidden: false },
   event: { name: "Your Event", endsAt: null, retentionDays: 30, publicUrl: null },
   guest: {

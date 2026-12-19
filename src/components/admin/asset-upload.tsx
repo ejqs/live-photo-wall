@@ -56,3 +56,4 @@ export function AssetUpload({
 
 export const FONT_ACCEPT = ".ttf,.otf,.woff,.woff2";
 export const IMAGE_ACCEPT = ".png,.svg,.webp,.jpg,.jpeg";
+export const AUDIO_ACCEPT = ".mp3,.m4a,.aac,.wav,.ogg";

@@ -138,7 +138,7 @@ export const assets = pgTable(
   {
     id: id(),
     eventId: eventId(),
-    kind: text("kind").$type<"font" | "image">().notNull(),
+    kind: text("kind").$type<"font" | "image" | "audio">().notNull(),
     name: text("name").notNull(),
     key: text("key").notNull(),
     mime: text("mime").notNull(),
@@ -218,7 +218,7 @@ export const reservations = pgTable(
   (t) => [index("reservations_photo_idx").on(t.photoId)],
 );
 
-export type ExportKind = "zip" | "mp4";
+export type ExportKind = "zip" | "mp4" | "recap";
 export type ExportStatus = "queued" | "running" | "done" | "failed";
 
 export const exportsTable = pgTable(

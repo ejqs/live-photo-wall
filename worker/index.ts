@@ -17,7 +17,7 @@ import path from "node:path";
 import { and, asc, eq, inArray, isNotNull, isNull, lt, ne } from "drizzle-orm";
 import { chromium, type Browser } from "playwright-core";
 import { db } from "@/db";
-import { events, exportsTable, photos } from "@/db/schema";
+import { assets, events, exportsTable, photos } from "@/db/schema";
 import { appUrl } from "@/lib/env";
 import { renderToken, type Mp4Options } from "@/lib/render-token";
 import { bumpManifest, getSetting } from "@/lib/settings";
@@ -36,7 +36,7 @@ async function setProgress(id: string, progress: number) {
 }
 
 async function claimNext() {
-  const [next] = await db.select().from(exportsTable).where(and(eq(exportsTable.kind, "mp4"), eq(exportsTable.status, "queued"))).orderBy(asc(exportsTable.createdAt)).limit(1);
+  const [next] = await db.select().from(exportsTable).where(and(inArray(exportsTable.kind, ["mp4", "recap"]), eq(exportsTable.status, "queued"))).orderBy(asc(exportsTable.createdAt)).limit(1);
   if (!next) return null;
   const [claimed] = await db
     .update(exportsTable)
@@ -55,6 +55,7 @@ async function launch(): Promise<Browser> {
 
 async function renderMp4(row: typeof exportsTable.$inferSelect) {
   const o = row.options as Mp4Options;
+  const isRecap = row.kind === "recap";
   const [width, height] = o.size.split("x").map(Number);
   const base = (process.env.RENDER_APP_URL || appUrl()).replace(/\/+$/, "");
   const url = `${base}/wall/render?export=${row.id}&token=${renderToken(row.id)}`;
@@ -76,11 +77,13 @@ async function renderMp4(row: typeof exportsTable.$inferSelect) {
       await new Promise((r) => setTimeout(r, 1000));
     }
     const total = await page.evaluate(() => window.__lpw!.total);
-    const fixed = o.length === "all" ? null : Number(o.length);
-    const maxFrames = (fixed ?? MAX_SECONDS) * FPS;
+    // a recap knows its own length; the wall plays for the chosen length or until every photo was on
+    const recapSeconds = isRecap ? await page.evaluate(() => window.__lpw!.duration ?? 0) : 0;
+    const fixed = isRecap ? Math.min(MAX_SECONDS, recapSeconds) : o.length === "all" ? null : Number(o.length);
+    const maxFrames = Math.ceil((fixed ?? MAX_SECONDS) * FPS);
 
-    // let the wall fill before recording
-    await page.evaluate((dt) => window.__lpw!.step(dt), 1.5);
+    // let the wall fill before recording (a recap starts at its first frame)
+    if (!isRecap) await page.evaluate((dt) => window.__lpw!.step(dt), 1.5);
 
     const ff = spawn(
       process.env.FFMPEG_PATH || "ffmpeg",
@@ -114,10 +117,12 @@ async function renderMp4(row: typeof exportsTable.$inferSelect) {
     }
     ff.stdin.end();
     await done;
+    let file = out;
+    if (isRecap) file = await addMusic(row.eventId, dir, out, frame / FPS);
     log(`render ${row.id}: ${frame} frames, uploading`);
-    const { size } = await fs.stat(out);
+    const { size } = await fs.stat(file);
     const key = keys.export(row.id, ".mp4");
-    await storage().putStream(key, createReadStream(out), "video/mp4");
+    await storage().putStream(key, createReadStream(file), "video/mp4");
     await db
       .update(exportsTable)
       .set({ status: "done", progress: 1, key, bytes: size, finishedAt: new Date(), expiresAt: new Date(Date.now() + LINK_DAYS * 86400_000) })
@@ -127,6 +132,27 @@ async function renderMp4(row: typeof exportsTable.$inferSelect) {
     await browser.close().catch(() => {});
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
+}
+
+/** Lay the recap's song under the video (looped if short, faded out at the end). Returns the file to upload. */
+async function addMusic(eventId: string, dir: string, video: string, seconds: number) {
+  const recap = await getSetting(eventId, "recap");
+  if (!recap.musicAssetId) return video;
+  const asset = await db.query.assets.findFirst({ where: and(eq(assets.id, recap.musicAssetId), eq(assets.eventId, eventId)) });
+  const buf = asset ? await storage().get(asset.key) : null;
+  if (!asset || !buf) return video;
+  const song = path.join(dir, `song${path.extname(asset.key) || ".mp3"}`);
+  await fs.writeFile(song, buf);
+  const out = path.join(dir, "recap.mp4");
+  const fade = Math.max(0, seconds - 3).toFixed(2);
+  const args = ["-y", "-loglevel", "error", "-i", video, "-stream_loop", "-1", "-i", song, "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k"];
+  args.push("-af", `volume=${recap.musicVolume.toFixed(2)},afade=t=out:st=${fade}:d=3`, "-t", seconds.toFixed(3), "-movflags", "+faststart", out);
+  await new Promise<void>((resolve, reject) => {
+    const ff = spawn(process.env.FFMPEG_PATH || "ffmpeg", args, { stdio: ["ignore", "inherit", "inherit"] });
+    ff.on("error", reject);
+    ff.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg (music) exited with ${code}`))));
+  });
+  return out;
 }
 
 /** Guest photo files are deleted `retentionDays` after each event ends. Roster photos are kept. */
@@ -180,7 +206,7 @@ async function expiredExports() {
 async function main() {
   log("worker started");
   // a restart in the middle of a render leaves it "running": put it back in the queue
-  await db.update(exportsTable).set({ status: "queued", progress: 0 }).where(and(eq(exportsTable.kind, "mp4"), inArray(exportsTable.status, ["running"])));
+  await db.update(exportsTable).set({ status: "queued", progress: 0 }).where(and(inArray(exportsTable.kind, ["mp4", "recap"]), inArray(exportsTable.status, ["running"])));
   let lastHousekeeping = 0;
   let stopping = false;
   process.on("SIGTERM", () => (stopping = true));

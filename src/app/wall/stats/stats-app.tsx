@@ -285,6 +285,7 @@ export function StatsApp() {
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
           <Countdowns manifest={manifest} wallKey={key} now={now} onNote={(m) => send({ type: "note", k: "admin", m })} />
+          <RecapControl manifest={manifest} wallKey={key} now={now} onNote={(m) => send({ type: "note", k: "admin", m })} />
           <Tiles stats={stale ? null : stats} swapRate={swapRate} now={now} />
           <section aria-labelledby="log-h" className="flex min-h-[260px] flex-1 flex-col gap-2.5 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 px-4.5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -624,6 +625,49 @@ function Countdowns({ manifest, wallKey, now, onNote }: { manifest: WallManifest
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+/** Play the saved recap (Recap page) on every wall, or stop it. */
+function RecapControl({ manifest, wallKey, now, onNote }: { manifest: WallManifest | null; wallKey: string | null; now: number; onNote: (m: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const live = manifest?.recap ?? null;
+  const t = (now + clockOffset() - (live?.startedAt ?? 0)) / 1000;
+  const playing = !!live && t < live.duration;
+  const press = async (action: "play" | "stop") => {
+    if (!wallKey) return void toast.error("This window doesn’t know the wall key. Open it on the wall computer.");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/wall/recap", { method: "POST", headers: { "Content-Type": "application/json", "x-wall-key": wallKey }, body: JSON.stringify({ action }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Couldn’t reach the server. Try again.");
+      onNote(action === "play" ? "Started the recap on every wall" : "Stopped the recap on every wall");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn’t reach the server. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-labelledby="recap-h" className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900 px-4.5 py-3">
+      <span className={cn("size-2 shrink-0 rounded-full", playing ? "bg-emerald-400" : "bg-zinc-600")} aria-hidden />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <h2 id="recap-h" className="text-[15px] font-semibold">
+          Recap video
+        </h2>
+        <span className="text-xs text-zinc-400 tabular-nums">
+          {playing ? (t < 0 ? `Starting in ${Math.ceil(-t)} s` : `Playing · ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")} of ${Math.floor(live!.duration / 60)}:${String(Math.round(live!.duration % 60)).padStart(2, "0")}`) : "Plays the recap saved on the Recap page on every wall, then goes back to the photos."}
+        </span>
+      </div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => press(playing ? "stop" : "play")}
+        className={cn("rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-60", playing ? "bg-zinc-200 text-zinc-950" : "bg-emerald-500 text-emerald-950")}
+      >
+        {playing ? "Stop" : "Play on every wall"}
+      </button>
     </section>
   );
 }

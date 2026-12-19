@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { exportsTable } from "@/db/schema";
 import { buildManifest } from "@/lib/manifest";
+import { recapData } from "@/lib/recap";
 import { checkRenderToken, type Mp4Options } from "@/lib/render-token";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,9 @@ export async function GET(request: Request) {
   const id = url.searchParams.get("export") ?? "";
   if (!/^[0-9a-f-]{36}$/.test(id) || !checkRenderToken(id, url.searchParams.get("token"))) return Response.json({ error: "Forbidden" }, { status: 403 });
   const row = await db.query.exportsTable.findFirst({ where: eq(exportsTable.id, id) });
-  if (!row || row.kind !== "mp4") return Response.json({ error: "Not found" }, { status: 404 });
+  if (!row || (row.kind !== "mp4" && row.kind !== "recap")) return Response.json({ error: "Not found" }, { status: 404 });
+  // the recap video plays the saved recap instead of the wall
+  if (row.kind === "recap") return Response.json({ recap: await recapData(row.eventId) }, { headers: { "Cache-Control": "no-store" } });
   const o = row.options as Mp4Options;
   const m = await buildManifest({
     id: "render",
