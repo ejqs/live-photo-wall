@@ -21,6 +21,7 @@ import { DesignOverlay, FontFaces, isBehind } from "@/wall/design-overlay";
 import { COVER_SELECTOR, SAFE_SELECTOR, coveredCells, qrCells } from "@/wall/qr-cell";
 import type { WallFont } from "@/wall/types";
 import { ago } from "@/lib/time";
+import { DEFAULT_TIMER_SECONDS } from "@/wall/countdown-state";
 
 const RATIOS = [
   { id: "16:9", w: 16, h: 9 },
@@ -408,7 +409,11 @@ export function DesignEditor({
                       <span className={cn("min-w-0 flex-1 truncate", l.hidden && "text-muted-foreground line-through")}>
                         {l.name || l.type}
                         {l.type === "text" && <span className="ml-1.5 text-xs text-muted-foreground">“{l.text.slice(0, 20)}”</span>}
-                        {l.type === "countdown" && <span suppressHydrationWarning className="ml-1.5 text-xs text-muted-foreground">{l.target ? formatTarget(l.target) : "no time set"}</span>}
+                        {l.type === "countdown" && (
+                          <span suppressHydrationWarning className="ml-1.5 text-xs text-muted-foreground">
+                            {l.mode === "timer" ? `${formatLength(l.timerSeconds ?? DEFAULT_TIMER_SECONDS)} on cue` : l.target ? formatTarget(l.target) : "no time set"}
+                          </span>
+                        )}
                         {isBehind(l) && <span className="ml-1.5 text-xs text-muted-foreground">behind photos</span>}
                       </span>
                       <Button size="icon-xs" variant="ghost" title="Move up" onClick={(e) => (e.stopPropagation(), move(l.id, 1))}>
@@ -453,9 +458,10 @@ export function DesignEditor({
                 <AssetUpload accept={FONT_ACCEPT} label="Upload font" onUploaded={(a) => setAssets((s) => [...s, a])} />
                 <AssetUpload accept={IMAGE_ACCEPT} label="Upload PNG / SVG" onUploaded={(a) => setAssets((s) => [...s, a])} />
               </div>
-              {assets.length > 0 && (
+              {assets.some((a) => a.kind !== "audio") && (
                 <ul className="flex flex-col gap-1 text-sm">
-                  {assets.map((a) => (
+                  {/* songs belong to the Recap page */}
+                  {assets.filter((a) => a.kind !== "audio").map((a) => (
                     <li key={a.id} className="flex items-center gap-2">
                       {a.kind === "image" ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -510,6 +516,40 @@ const SHOW_FROM: [number, string][] = [
   [360, "6 hours before"],
   [1440, "1 day before"],
 ];
+
+/** "5 min", "1 min 30 s", "45 s" */
+function formatLength(sec: number) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m && s ? `${m} min ${s} s` : m ? `${m} min` : `${s} s`;
+}
+
+const TIMER_PRESETS = [60, 180, 300, 600];
+
+/** How long an on-cue timer runs: quick picks, or minutes and seconds typed in. */
+function TimerLength({ seconds, onChange }: { seconds: number; onChange: (s: number) => void }) {
+  const m = Math.floor(seconds / 60);
+  const sec = seconds % 60;
+  const set = (mm: number, ss: number) => onChange(Math.min(24 * 3600, Math.max(5, Math.round(mm) * 60 + Math.round(ss))));
+  return (
+    <Field>
+      <FieldLabel htmlFor="cd-min">Length</FieldLabel>
+      <div className="flex items-center gap-2">
+        <Input id="cd-min" type="number" inputMode="numeric" min={0} max={1440} className="w-20" value={m} onChange={(e) => set(Number(e.target.value) || 0, sec)} />
+        <span className="text-sm text-muted-foreground">min</span>
+        <Input id="cd-sec" aria-label="Seconds" type="number" inputMode="numeric" min={0} max={59} className="w-20" value={sec} onChange={(e) => set(m, Math.min(59, Number(e.target.value) || 0))} />
+        <span className="text-sm text-muted-foreground">s</span>
+      </div>
+      <ToggleGroup type="single" variant="outline" size="sm" value={TIMER_PRESETS.includes(seconds) ? String(seconds) : ""} onValueChange={(v) => v && onChange(Number(v))}>
+        {TIMER_PRESETS.map((p) => (
+          <ToggleGroupItem key={p} value={String(p)}>
+            {p / 60} min
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </Field>
+  );
+}
 
 /** The next whole hour, an hour from now at the earliest: a placeholder the host changes. */
 function defaultTarget() {
@@ -719,37 +759,55 @@ function LayerProps({
           {layer.type === "countdown" && (
             <>
               <Field>
-                <FieldLabel htmlFor="cd-target">Counts down to</FieldLabel>
-                <Input
-                  id="cd-target"
-                  type="datetime-local"
-                  step={1}
-                  value={toLocalInput(layer.target)}
-                  onChange={(e) => {
-                    const d = new Date(e.target.value);
-                    patch({ target: e.target.value && !Number.isNaN(d.getTime()) ? d.toISOString() : null });
-                  }}
-                />
+                <FieldLabel>Counts down</FieldLabel>
+                <ToggleGroup type="single" variant="outline" size="sm" value={layer.mode ?? "time"} onValueChange={(v) => v && patch({ mode: v as "time" | "timer" })}>
+                  <ToggleGroupItem value="time">To a time</ToggleGroupItem>
+                  <ToggleGroupItem value="timer">A set length, on cue</ToggleGroupItem>
+                </ToggleGroup>
                 <FieldDescription>
-                  In your time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}). The photos keep playing behind it, and every wall shows the same second because it follows the server&apos;s clock.
+                  {layer.mode === "timer"
+                    ? "Like a 5 minute timer. It stays off the wall until you press Start in the Countdowns panel of the stats window (/wall/stats), then every wall counts down together."
+                    : "Counts to a date and time you pick, like midnight."}
                 </FieldDescription>
               </Field>
-              <Field>
-                <FieldLabel>Show it on the wall</FieldLabel>
-                <Select value={String(layer.showMinutes ?? 0)} onValueChange={(v) => patch({ showMinutes: Number(v) })}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {SHOW_FROM.map(([m, label]) => (
-                      <SelectItem key={m} value={String(m)}>
-                        {label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <FieldDescription>Until then the wall plays as usual, and the countdown eases in on cue. The editor always shows it so you can place it.</FieldDescription>
-              </Field>
+              {layer.mode === "timer" ? (
+                <TimerLength seconds={layer.timerSeconds ?? DEFAULT_TIMER_SECONDS} onChange={(timerSeconds) => patch({ timerSeconds })} />
+              ) : (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor="cd-target">Counts down to</FieldLabel>
+                    <Input
+                      id="cd-target"
+                      type="datetime-local"
+                      step={1}
+                      value={toLocalInput(layer.target)}
+                      onChange={(e) => {
+                        const d = new Date(e.target.value);
+                        patch({ target: e.target.value && !Number.isNaN(d.getTime()) ? d.toISOString() : null });
+                      }}
+                    />
+                    <FieldDescription>
+                      In your time zone ({Intl.DateTimeFormat().resolvedOptions().timeZone}). The photos keep playing behind it, and every wall shows the same second because it follows the server&apos;s clock.
+                    </FieldDescription>
+                  </Field>
+                  <Field>
+                    <FieldLabel>Show it on the wall</FieldLabel>
+                    <Select value={String(layer.showMinutes ?? 0)} onValueChange={(v) => patch({ showMinutes: Number(v) })}>
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SHOW_FROM.map(([m, label]) => (
+                          <SelectItem key={m} value={String(m)}>
+                            {label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FieldDescription>Until then the wall plays as usual, and the countdown eases in on cue. The editor always shows it so you can place it.</FieldDescription>
+                  </Field>
+                </>
+              )}
               <Field>
                 <FieldLabel htmlFor="cd-label">Line above the numbers</FieldLabel>
                 <Input id="cd-label" value={layer.label} maxLength={80} placeholder="e.g. Countdown to midnight" onChange={(e) => patch({ label: e.target.value })} />

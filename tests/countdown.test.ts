@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countdownState, shownState } from "@/wall/countdown-state";
+import { countdownState, shownState, withTimer } from "@/wall/countdown-state";
 
 const target = "2026-12-31T16:00:00.000Z";
 const T = Date.parse(target);
@@ -61,5 +61,32 @@ describe("show / hide by hand", () => {
   it("auto follows the timing", () => {
     expect(shownState(cue, T - 3600_000)).toBeNull();
     expect(shownState(cue, T - 60_000)?.phase).toBe("before");
+  });
+});
+
+describe("timer countdown (a set length, started on cue)", () => {
+  const timer = { mode: "timer" as const, target: null, timerSeconds: 300, endText: "Go!", endMinutes: 1 };
+  const start = "2026-12-31T15:00:00.000Z";
+  const S = Date.parse(start);
+  const text = (s: ReturnType<typeof shownState>) => (s === null ? null : s.phase === "before" ? s.parts.map((p) => p.value).join(":") : s.phase);
+
+  it("stays off the wall until it is started", () => {
+    expect(shownState(timer, S, "auto")).toBeNull();
+    expect(countdownState(withTimer(timer, undefined), S).phase).toBe("unset");
+  });
+  it("counts its length from the start time", () => {
+    expect(text(shownState(timer, S, "auto", start))).toBe("5:00");
+    expect(text(shownState(timer, S + 61_000, "auto", start))).toBe("3:59");
+    expect(text(shownState(timer, S + 300_000, "auto", start))).toBe("end");
+    expect(shownState(timer, S + 360_000, "auto", start)).toBeNull();
+  });
+  it("defaults to 5 minutes, and Show waits at the full length before Start", () => {
+    expect(text(shownState({ ...timer, timerSeconds: undefined }, S, "auto", start))).toBe("5:00");
+    expect(text(shownState(timer, S, "show"))).toBe("5:00");
+    expect(shownState(timer, S + 10_000, "hide", start)).toBeNull();
+  });
+  it("ignores the target and show-before settings of a countdown to a time", () => {
+    const stale = { ...timer, target: "2020-01-01T00:00:00.000Z", showMinutes: 1 };
+    expect(text(shownState(stale, S + 1000, "auto", start))).toBe("4:59");
   });
 });

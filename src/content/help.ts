@@ -35,7 +35,7 @@ A wall is any browser in full screen. For an LED wall, that's the computer conne
 
 **Primary wall.** One wall is the primary. New guest photos land there first, at a time the guest's phone counts down to.
 
-**Stats window.** Open \`/wall/stats\` in a second window on the same computer to see what's coming up next, and to take a photo off the wall in a hurry. Its **Countdowns** panel shows or hides each countdown on every wall right now, with a fade. **Auto** hands it back to the times set in Design. The choice is saved, so it holds if a wall reloads.
+**Stats window.** Open \`/wall/stats\` in a second window on the same computer to see what's coming up next, and to take a photo off the wall in a hurry. Its **Countdowns** panel shows or hides each countdown on every wall right now, with a fade. A countdown set to **a set length, on cue** (say 5 minutes) waits until you press **Start** there, then every wall counts down together; **Restart** starts it over and **Stop** resets it. **Auto** hands it back to the times set in Design. The choice is saved, so it holds if a wall reloads.
 
 **If something looks stuck**, use "Reload" on the Walls page. The wall also reloads itself if nothing has changed for three minutes.
 `,
@@ -96,6 +96,31 @@ An effect can also change the whole wall instead of one cell. Add a \`layout\` b
 To write one with an AI assistant, press **Copy AI instructions** on the Effect code tab, paste it into the assistant, and describe the feel you want. Paste the result back as a new effect. If the editor shows an error, send the error message to the assistant.
 
 The full instructions are below for reference.
+`,
+  },
+  {
+    slug: "recap",
+    title: "Recap video (same-day edit)",
+    summary: "Highlight moments, roster and guest photos, played at the end of the night.",
+    body: `
+The [Recap video](/account/recap) page puts together a short film of the event from **scenes** that play in order, each fading into the next:
+
+- **Title card**: text on a color or one of your Design images. Use it to open, to start a chapter, or to say thank you.
+- **Highlight moment**: one photo you pick (roster or guest), big, with a line of text such as "The first dance". The camera moves slowly over it.
+- **Photos**: a run of the guests' photos, the roster, everyone's, or photos you hand-pick in order. Pick a style:
+  - **Slideshow**: one photo at a time, full screen.
+  - **Collage**: photos drop onto the screen like prints on a table, up to 7 at a time, with names and captions.
+  - **Mosaic**: every photo at once in one big grid. A good ending.
+
+Guest photos approved for the wall join their scenes on their own, so you can build the recap before the event and it fills up as the night goes on. Photos taken off the wall are left out.
+
+**Music.** Upload an MP3 or M4A under *Look & music*. It loops if the recap is longer and fades out at the end. Only use music you have the rights to play.
+
+**Showing it.** Save first: everything below plays the saved recap.
+
+- **Play on every wall** (on the Recap page, or the **Recap video** panel of \`/wall/stats\`) starts it on all walls together about 8 seconds later. When it ends the walls go back to the photos. Walls usually play it without sound, because browsers block music until someone clicks on the page.
+- **Open full screen player** plays it with sound on the computer you click Play on. Connect that one to the speakers. Space pauses, R starts over, F is full screen.
+- **Render MP4** makes a video file on the worker service, like the wall video, with the music mixed in. The link lasts 7 days.
 `,
   },
   {

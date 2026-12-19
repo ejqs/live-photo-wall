@@ -156,7 +156,7 @@ export function DownloadsPanel({
   );
 }
 
-function ExportStatus({ e, onDelete }: { e: ExportView | null; onDelete: (id: string) => void }) {
+export function ExportStatus({ e, onDelete }: { e: ExportView | null; onDelete: (id: string) => void }) {
   if (!e) return <p className="text-sm text-muted-foreground">Last export: none yet.</p>;
   if (e.status === "queued") return <p className="text-sm text-muted-foreground">Waiting to start… {e.options && "size" in e.options ? "Videos are rendered by the worker service." : ""}</p>;
   if (e.status === "running")

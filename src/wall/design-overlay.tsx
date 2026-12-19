@@ -37,6 +37,7 @@ export function DesignOverlay({
   hideQr,
   hideCountdowns,
   countdowns,
+  timers,
   grid,
   selectedId,
   onLayerPointerDown,
@@ -51,6 +52,8 @@ export function DesignOverlay({
   hideCountdowns?: boolean;
   /** show / hide pressed on the stats screen, by countdown layer id */
   countdowns?: Record<string, CountdownMode>;
+  /** when each timer countdown was started from the stats screen, by layer id */
+  timers?: Record<string, string>;
   /** the wall's grid; a QR card set to sit in a cell needs it */
   grid?: { cols: number; rows: number };
   selectedId?: string | null;
@@ -166,7 +169,7 @@ export function DesignOverlay({
             );
           }
           case "countdown":
-            return <Countdown key={layer.id} layer={layer} fontFamily={fontCss(layer.font, fonts)} style={common} onPointerDown={down} editing={interactive} mode={countdowns?.[layer.id]} />;
+            return <Countdown key={layer.id} layer={layer} fontFamily={fontCss(layer.font, fonts)} style={common} onPointerDown={down} editing={interactive} mode={countdowns?.[layer.id]} startedAt={timers?.[layer.id]} />;
           case "qr":
             if (grid && inCell(layer))
               return (

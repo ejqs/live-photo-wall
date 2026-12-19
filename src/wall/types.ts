@@ -38,6 +38,10 @@ export type WallManifest = {
   qrUrl: string;
   /** show / hide pressed on the stats screen, by countdown layer id (missing = automatic) */
   countdowns?: Record<string, "show" | "hide">;
+  /** when each on-cue timer countdown was started (ISO, server clock), by layer id */
+  timers?: Record<string, string>;
+  /** the recap is playing on every wall (Recap page or stats screen); the wall fetches it from /api/wall/recap */
+  recap?: { startedAt: number; duration: number } | null;
   fonts: WallFont[];
   assets: Record<string, string>;
   photos: WallPhoto[];
