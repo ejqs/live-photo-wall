@@ -75,6 +75,7 @@ export function Countdown({
   onPointerDown,
   editing,
   mode = "auto",
+  startedAt,
 }: {
   layer: CountdownLayer;
   fontFamily: string;
@@ -84,10 +85,12 @@ export function Countdown({
   editing?: boolean;
   /** show / hide pressed on the stats screen */
   mode?: CountdownMode;
+  /** a timer countdown: when Start was pressed on the stats screen */
+  startedAt?: string;
 }) {
   const now = useSecondTick();
   // in the editor it's always on screen so it can be placed
-  const live = now === null ? null : shownState(layer, now, editing ? "show" : mode);
+  const live = now === null ? null : shownState(layer, now, editing ? "show" : mode, editing ? undefined : startedAt);
   // when it leaves, keep the last frame up while it fades out
   const last = useRef(live);
   const [leaving, setLeaving] = useState<typeof live>(null);

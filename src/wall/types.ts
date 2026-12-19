@@ -38,6 +38,8 @@ export type WallManifest = {
   qrUrl: string;
   /** show / hide pressed on the stats screen, by countdown layer id (missing = automatic) */
   countdowns?: Record<string, "show" | "hide">;
+  /** when each on-cue timer countdown was started (ISO, server clock), by layer id */
+  timers?: Record<string, string>;
   fonts: WallFont[];
   assets: Record<string, string>;
   photos: WallPhoto[];

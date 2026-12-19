@@ -113,8 +113,15 @@ export type GradientLayer = LayerBase & {
  */
 export type CountdownLayer = LayerBase & {
   type: "countdown";
+  /**
+   * "time" (or missing): counts down to `target`. "timer": counts down `timerSeconds` from when
+   * someone presses Start on the stats screen, on every wall at once.
+   */
+  mode?: "time" | "timer";
   /** ISO time it counts down to; null until the host picks one */
   target: string | null;
+  /** length of a timer countdown, in seconds (default 5 minutes) */
+  timerSeconds?: number;
   /** appear only this many minutes before the target; 0 or missing = on screen all along */
   showMinutes?: number;
   /** small line above the numbers, e.g. "Countdown to midnight" */
@@ -226,8 +233,11 @@ export type OnboardingSettings = {
 };
 export type SettingsKey = keyof SettingsMap;
 
-/** Live controls from the stats screen. Countdowns: "show" / "hide" by layer id; missing = automatic. */
-export type LiveSettings = { countdowns: Record<string, "show" | "hide"> };
+/**
+ * Live controls from the stats screen. Countdowns: "show" / "hide" by layer id; missing = automatic.
+ * Timers: when each timer countdown was started (ISO, server clock), by layer id; missing = not started.
+ */
+export type LiveSettings = { countdowns: Record<string, "show" | "hide">; timers: Record<string, string> };
 
 export const DEFAULT_DESIGN: Design = {
   background: "#000000",
@@ -286,7 +296,7 @@ export const DEFAULT_DESIGN: Design = {
 };
 
 export const DEFAULTS: SettingsMap = {
-  live: { countdowns: {} },
+  live: { countdowns: {}, timers: {} },
   onboarding: { completedAt: null, skipped: false, checklistHidden: false },
   event: { name: "Your Event", endsAt: null, retentionDays: 30, publicUrl: null },
   guest: {
