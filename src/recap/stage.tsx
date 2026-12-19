@@ -23,8 +23,11 @@ import type { RecapData, RecapMotion, RecapPhoto, RecapPhotosScene } from "./typ
 /** Every image url the recap plays, so a player can download them all before it starts. */
 export function recapUrls(data: RecapData, tl: Timeline): string[] {
   const urls = new Set<string>();
+  const bg = data.recap.backgroundAssetId ? data.assets[data.recap.backgroundAssetId] : null;
+  if (bg) urls.add(bg);
   for (const s of tl.scenes) {
     if (s.scene.type === "title" && s.scene.imageAssetId && data.assets[s.scene.imageAssetId]) urls.add(data.assets[s.scene.imageAssetId]);
+    if (s.scene.type === "image" && s.scene.assetId && data.assets[s.scene.assetId]) urls.add(data.assets[s.scene.assetId]);
     const mosaic = s.scene.type === "photos" && s.scene.style === "mosaic";
     for (const p of s.photos) {
       urls.add(imgUrl("thumb", p.hash));
@@ -109,26 +112,41 @@ function SceneView({ s, local, data, font, aspect }: { s: TimedScene; local: num
   const color = data.recap.textColor;
   if (sc.type === "title") {
     const img = sc.imageAssetId ? data.assets[sc.imageAssetId] : null;
+    const asTitle = !!img && sc.imageRole === "title";
     const p = local / s.dur;
     const a = easeOut(local / 1.1);
     const b = easeOut((local - 0.5) / 1.1);
+    const enter = `scale(${1.06 - 0.06 * easeOut(p * 1.4)}) translateY(${(1 - a) * 2}cqh)`;
     return (
       <div style={{ ...fill, background: sc.background }}>
-        {img && (
+        {img && !asTitle ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={img} alt="" style={{ ...fill, objectFit: "cover", transform: `scale(${1.08 - 0.08 * p})` }} />
-            <div style={{ ...fill, background: "rgba(0,0,0,.35)" }} />
+            <div style={{ ...fill, background: `rgba(0,0,0,${sc.dim ?? 0.35})` }} />
           </>
+        ) : (
+          <RecapBackground data={data} color={sc.background} />
         )}
         <div style={{ ...fill, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: "2.2cqh", padding: "0 8cqw", textAlign: "center", color }}>
-          <div style={{ fontFamily: font, fontSize: "min(13cqh, 11cqw)", lineHeight: 1.05, opacity: a, transform: `scale(${1.06 - 0.06 * easeOut(p * 1.4)}) translateY(${(1 - a) * 2}cqh)`, textShadow: shadow, whiteSpace: "pre-line" }}>
-            {sc.text}
-          </div>
+          {asTitle ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={img} alt={sc.text} style={{ maxWidth: "80cqw", maxHeight: sc.subtitle ? "56cqh" : "66cqh", objectFit: "contain", opacity: a, transform: enter, filter: "drop-shadow(0 0.6cqh 2.4cqh rgba(0,0,0,.45))" }} />
+          ) : (
+            <div style={{ fontFamily: font, fontSize: "min(13cqh, 11cqw)", lineHeight: 1.05, opacity: a, transform: enter, textShadow: shadow, whiteSpace: "pre-line" }}>{sc.text}</div>
+          )}
           {sc.subtitle && (
             <div style={{ fontFamily: sans, fontSize: "min(3.8cqh, 4.6cqw)", fontWeight: 500, letterSpacing: "0.04em", opacity: b, transform: `translateY(${(1 - b) * 1.5}cqh)`, textShadow: shadow }}>{sc.subtitle}</div>
           )}
         </div>
+      </div>
+    );
+  }
+  if (sc.type === "image") {
+    const src = data.assets[sc.assetId ?? ""];
+    return (
+      <div style={fill}>
+        <ImageFrame src={src} blurSrc={src} p={local / s.dur} motion={sc.motion} fit={sc.fit} backdrop={sc.backdrop === "background" ? <RecapBackground data={data} /> : null} />
       </div>
     );
   }
@@ -138,7 +156,7 @@ function SceneView({ s, local, data, font, aspect }: { s: TimedScene; local: num
     const b = easeOut((local - 0.8) / 0.9);
     return (
       <div style={fill}>
-        <PhotoFrame photo={photo} p={local / s.dur} motion={sc.motion} />
+        <PhotoFrame photo={photo} p={local / s.dur} motion={sc.motion} data={data} />
         {(sc.title || sc.subtitle || (sc.showName && photo.name)) && (
           <>
             <div style={{ ...fill, background: "linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,0) 48%)" }} />
@@ -170,16 +188,16 @@ function SceneView({ s, local, data, font, aspect }: { s: TimedScene; local: num
       const op = j === 0 ? 1 : clamp01(L / PHOTO_FADE);
       items.push(
         <div key={j} style={{ ...fill, opacity: op }}>
-          <PhotoFrame photo={s.photos[j]} p={L / (per + PHOTO_FADE)} motion={motions[j % motions.length]} />
+          <PhotoFrame photo={s.photos[j]} p={L / (per + PHOTO_FADE)} motion={motions[j % motions.length]} data={data} />
           {scene.captions && <Caption photo={s.photos[j]} a={easeOut((L - 0.5) / 0.7)} />}
         </div>,
       );
     }
     body = <div style={{ ...fill, background: "#000" }}>{items}</div>;
   } else if (scene.style === "collage") {
-    body = <Collage s={s} scene={scene} local={local} per={per} aspect={aspect} background={data.recap.background} />;
+    body = <Collage s={s} scene={scene} local={local} per={per} aspect={aspect} data={data} />;
   } else {
-    body = <Mosaic s={s} local={local} aspect={aspect} background={data.recap.background} />;
+    body = <Mosaic s={s} local={local} aspect={aspect} data={data} />;
   }
   let titleOpacity = 0;
   if (scene.title) {
@@ -199,16 +217,44 @@ function SceneView({ s, local, data, font, aspect }: { s: TimedScene; local: num
 }
 
 /** A photo filling the frame: the whole photo, over a soft blurred copy of itself, moving gently. */
-function PhotoFrame({ photo, p, motion }: { photo: RecapPhoto; p: number; motion: RecapMotion }) {
+function PhotoFrame({ photo, p, motion, data }: { photo: RecapPhoto; p: number; motion: RecapMotion; data: RecapData }) {
+  return <ImageFrame src={imgUrl("view", photo.hash)} blurSrc={imgUrl("thumb", photo.hash)} p={p} motion={motion} fit="contain" backdrop={hasBackground(data) ? <RecapBackground data={data} /> : null} />;
+}
+
+const motionTransform = (motion: RecapMotion, p: number) => {
   const k = easeInOut(clamp01(p));
-  const transform =
-    motion === "zoom-in" ? `scale(${1 + 0.09 * k})` : motion === "zoom-out" ? `scale(${1.09 - 0.09 * k})` : motion === "pan" ? `scale(1.08) translateX(${(0.5 - k) * 4}%)` : "none";
+  return motion === "zoom-in" ? `scale(${1 + 0.09 * k})` : motion === "zoom-out" ? `scale(${1.09 - 0.09 * k})` : motion === "pan" ? `scale(1.08) translateX(${(0.5 - k) * 4}%)` : "none";
+};
+
+/** An image filling the frame, moving gently: the whole image over a backdrop (a blurred copy by default), or covering it. */
+function ImageFrame({ src, blurSrc, p, motion, fit, backdrop }: { src: string; blurSrc: string; p: number; motion: RecapMotion; fit: "contain" | "cover"; backdrop: React.ReactNode }) {
   return (
     <div style={{ ...fill, overflow: "hidden", background: "#000" }}>
+      {fit === "contain" &&
+        (backdrop ?? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={blurSrc} alt="" style={{ ...fill, objectFit: "cover", filter: "blur(3cqh) brightness(.45)", transform: "scale(1.15)" }} />
+        ))}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={imgUrl("thumb", photo.hash)} alt="" style={{ ...fill, objectFit: "cover", filter: "blur(3cqh) brightness(.45)", transform: "scale(1.15)" }} />
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={imgUrl("view", photo.hash)} alt="" style={{ ...fill, objectFit: "contain", transform, filter: "drop-shadow(0 1cqh 3cqh rgba(0,0,0,.5))" }} />
+      <img src={src} alt="" style={{ ...fill, objectFit: fit, transform: motionTransform(motion, p), filter: fit === "contain" ? "drop-shadow(0 1cqh 3cqh rgba(0,0,0,.5))" : undefined }} />
+    </div>
+  );
+}
+
+const hasBackground = (data: RecapData) => !!(data.recap.backgroundAssetId && data.assets[data.recap.backgroundAssetId]);
+
+/** The recap's shared background: its image (darkened a little) over its color, the same in every scene. */
+function RecapBackground({ data, color }: { data: RecapData; color?: string }) {
+  const src = data.recap.backgroundAssetId ? data.assets[data.recap.backgroundAssetId] : null;
+  return (
+    <div style={{ ...fill, background: src ? data.recap.background : (color ?? data.recap.background) }}>
+      {src && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={src} alt="" style={{ ...fill, objectFit: "cover" }} />
+          <div style={{ ...fill, background: `rgba(0,0,0,${data.recap.backgroundDim})` }} />
+        </>
+      )}
     </div>
   );
 }
@@ -224,7 +270,7 @@ function Caption({ photo, a }: { photo: RecapPhoto; a: number }) {
 }
 
 /** Photos drop onto a table one by one, a few per page; a full table holds, then clears. */
-function Collage({ s, scene, local, per, aspect, background }: { s: TimedScene; scene: RecapPhotosScene; local: number; per: number; aspect: number; background: string }) {
+function Collage({ s, scene, local, per, aspect, data }: { s: TimedScene; scene: RecapPhotosScene; local: number; per: number; aspect: number; data: RecapData }) {
   const pages = useMemo(() => collagePages(s.photos.length), [s.photos.length]);
   let start = 0;
   let first = 0;
@@ -242,7 +288,8 @@ function Collage({ s, scene, local, per, aspect, background }: { s: TimedScene; 
   const out = last ? 0 : easeInOut((L - (len - 0.6)) / 0.6);
   const slots = useMemo(() => collageSlots(count, aspect, hashString(`${scene.id}:${page}`)), [count, aspect, scene.id, page]);
   return (
-    <div style={{ ...fill, background }}>
+    <div style={fill}>
+      <RecapBackground data={data} />
       <div style={{ ...fill, opacity: 1 - out }}>
         {slots.map((slot, k) => {
           const photo = s.photos[first + k];
@@ -317,7 +364,7 @@ export function collageSlots(count: number, aspect: number, seed: number) {
 }
 
 /** Every photo of the scene in one big grid, popping in, while the camera pulls back. */
-function Mosaic({ s, local, aspect, background }: { s: TimedScene; local: number; aspect: number; background: string }) {
+function Mosaic({ s, local, aspect, data }: { s: TimedScene; local: number; aspect: number; data: RecapData }) {
   const n = s.photos.length;
   const { cols, rows, order } = useMemo(() => {
     const cols = Math.max(1, Math.ceil(Math.sqrt(n * aspect)));
@@ -335,7 +382,8 @@ function Mosaic({ s, local, aspect, background }: { s: TimedScene; local: number
   const fillIn = s.dur * 0.55;
   const zoom = 1.3 - 0.3 * easeInOut(local / s.dur);
   return (
-    <div style={{ ...fill, background, display: "flex", alignItems: "center", justifyContent: "center" }}>
+    <div style={{ ...fill, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <RecapBackground data={data} />
       <div
         style={{
           display: "grid",

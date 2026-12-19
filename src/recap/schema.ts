@@ -7,7 +7,16 @@ const text = (max: number) => z.string().max(max);
 const secs = z.number().min(0.4).max(600);
 
 const Scene = z.discriminatedUnion("type", [
-  z.object({ id, type: z.literal("title"), text: text(200), subtitle: text(200), seconds: secs, background: color, imageAssetId: z.string().uuid().nullable() }),
+  z.object({ id, type: z.literal("title"), text: text(200), subtitle: text(200), seconds: secs, background: color, imageAssetId: z.string().uuid().nullable(), dim: z.number().min(0).max(0.9).optional(), imageRole: z.enum(["background", "title"]).optional() }),
+  z.object({
+    id,
+    type: z.literal("image"),
+    assetId: z.string().uuid().nullable(),
+    seconds: secs,
+    fit: z.enum(["contain", "cover"]),
+    backdrop: z.enum(["blur", "background"]),
+    motion: z.enum(["zoom-in", "zoom-out", "pan", "still"]),
+  }),
   z.object({
     id,
     type: z.literal("moment"),
@@ -38,6 +47,8 @@ export const RecapSchema = z.object({
   font: z.string().min(1).max(60),
   textColor: color,
   background: color,
+  backgroundAssetId: z.string().uuid().nullable(),
+  backgroundDim: z.number().min(0).max(0.9),
   musicAssetId: z.string().uuid().nullable(),
   musicVolume: z.number().min(0).max(1),
   version: z.number().int().min(0),

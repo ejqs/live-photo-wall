@@ -1,7 +1,7 @@
 import "server-only";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { assets } from "@/db/schema";
+import { assets, settings } from "@/db/schema";
 import { buildTimeline } from "@/recap/timeline";
 import type { RecapData } from "@/recap/types";
 import { assetUrl } from "./manifest";
@@ -33,6 +33,16 @@ export async function recapData(eventId: string): Promise<RecapData> {
     fonts: assetRows.filter((a) => a.kind === "font").map((a) => ({ id: a.id, family: `lpw-${a.id.slice(0, 8)}`, url: assetUrl(a.id) })),
     assets: Object.fromEntries(assetRows.filter((a) => a.kind === "image" || a.kind === "audio").map((a) => [a.id, assetUrl(a.id)])),
   };
+}
+
+/**
+ * The event pubmat's image ids (poster, tall version), if the hosts set one, so the recap editor can
+ * offer it first. Read straight from the "pubmat" setting so this works whether or not it exists yet.
+ */
+export async function pubmatAssetIds(eventId: string): Promise<string[]> {
+  const row = await db.query.settings.findFirst({ where: and(eq(settings.eventId, eventId), eq(settings.key, "pubmat")) });
+  const v = (row?.value ?? {}) as { assetId?: unknown; tallAssetId?: unknown };
+  return [v.assetId, v.tallAssetId].filter((x): x is string => typeof x === "string");
 }
 
 /** seconds the walls get to download the recap's photos before it starts */
