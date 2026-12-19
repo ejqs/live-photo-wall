@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from "react";
 import { FALLING_PHOTOS, WHITEN_AND_DROP, checkEffect, type FlowLayout, type MotionDoc } from "@/wallmotion";
 import { DEFAULT_FALL } from "@/lib/settings-types";
 import { DesignOverlay, FontFaces } from "./design-overlay";
@@ -31,7 +31,38 @@ export type PlayerProps = {
   onFailed?: (photoId: string) => void;
   /** at most this many images download at once */
   concurrency?: number;
+  /**
+   * Something covers the whole wall (the pubmat, the recap): the photos stand still and the wall's
+   * clock stops, so no new guest photo makes its first appearance where nobody can see it.
+   */
+  paused?: boolean;
 };
+
+/**
+ * The engines' clock in live mode: real seconds, minus the time spent paused. While paused it stands
+ * still, so swaps and holds carry on from where they were once the wall shows again.
+ */
+function usePausableClock(mode: "live" | "render", paused: boolean) {
+  const st = useRef({ on: false, since: 0, total: 0 });
+  /** render mode: the virtual clock the worker moves with advance() */
+  const renderClock = useRef(0);
+  useEffect(() => {
+    const s = st.current;
+    const t = performance.now() / 1000;
+    if (paused && !s.on) st.current = { on: true, since: t, total: s.total };
+    else if (!paused && s.on) st.current = { on: false, since: 0, total: s.total + (t - s.since) };
+  }, [paused]);
+  return useMemo(
+    () => ({
+      now: () => (mode === "render" ? renderClock.current : (st.current.on ? st.current.since : performance.now() / 1000) - st.current.total),
+      paused: () => st.current.on,
+      /** engine time to real performance.now() seconds */
+      toReal: (t: number) => (mode === "render" ? t : t + st.current.total),
+      advance: (seconds: number) => (renderClock.current += seconds),
+    }),
+    [mode],
+  );
+}
 
 export function resolveEffect(manifest: WallManifest): { doc: MotionDoc; params: Record<string, number>; warning: string | null } {
   const res = checkEffect(manifest.motion.effect);
@@ -99,16 +130,17 @@ function loadPhotos(
 }
 
 const GridPlayer = forwardRef<PlayerHandle, PlayerProps>(function GridPlayer(
-  { manifest, mode = "live", hideQr, seed, effectOverride, onReady, onShown, onWarning, onFailed, concurrency = 6 },
+  { manifest, mode = "live", hideQr, seed, effectOverride, onReady, onShown, onWarning, onFailed, concurrency = 6, paused = false },
   ref,
 ) {
   const gridRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<WallEngine | null>(null);
-  const clock = useRef(0);
   const loading = useRef(new Set<string>());
   const readyRef = useRef(new Set<string>());
   const cbs = useRef({ onReady, onShown, onWarning, onFailed });
-  cbs.current = { onReady, onShown, onWarning, onFailed };
+  useLayoutEffect(() => {
+    cbs.current = { onReady, onShown, onWarning, onFailed };
+  });
 
   const effect = useMemo(() => {
     const e = effectOverride ? { ...effectOverride, warning: null } : resolveEffect(manifest);
@@ -117,7 +149,8 @@ const GridPlayer = forwardRef<PlayerHandle, PlayerProps>(function GridPlayer(
     return e;
   }, [manifest, effectOverride]);
 
-  const now = () => (mode === "render" ? clock.current : performance.now() / 1000);
+  const wallClock = usePausableClock(mode, paused);
+  const now = wallClock.now;
 
   // create the engine once
   useEffect(() => {
@@ -131,7 +164,7 @@ const GridPlayer = forwardRef<PlayerHandle, PlayerProps>(function GridPlayer(
     let raf = 0;
     if (mode === "live") {
       const loop = () => {
-        engine.tick(performance.now() / 1000);
+        if (!wallClock.paused()) engine.tick(wallClock.now());
         raf = requestAnimationFrame(loop);
       };
       raf = requestAnimationFrame(loop);
@@ -228,10 +261,12 @@ const GridPlayer = forwardRef<PlayerHandle, PlayerProps>(function GridPlayer(
 
   useImperativeHandle(ref, () => ({
     engine: () => engineRef.current,
-    reserve: (id, lead, hold) => engineRef.current?.reserve(id, lead, hold, now()) ?? null,
+    reserve: (id, lead, hold) => {
+      const r = engineRef.current?.reserve(id, lead, hold, now()) ?? null;
+      return r && { ...r, showAt: wallClock.toReal(r.showAt) };
+    },
     advance: (s) => {
-      clock.current += s;
-      engineRef.current?.tick(clock.current);
+      engineRef.current?.tick(wallClock.advance(s));
     },
     readyCount: () => readyRef.current.size,
   }));
@@ -258,18 +293,20 @@ function boxes(root: HTMLElement, selector: string): Box[] {
 
 /** The flowing wall: no grid, photos drift by and new guest photos grow big for a moment. */
 const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
-  { manifest, mode = "live", hideQr, seed, effectOverride, onReady, onShown, onFailed, onWarning, concurrency = 6 },
+  { manifest, mode = "live", hideQr, seed, effectOverride, onReady, onShown, onFailed, onWarning, concurrency = 6, paused = false },
   ref,
 ) {
   const stageRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<FallEngine | null>(null);
-  const clock = useRef(0);
   const loading = useRef(new Set<string>());
   const readyRef = useRef(new Set<string>());
   const cbs = useRef({ onReady, onShown, onFailed, onWarning });
-  cbs.current = { onReady, onShown, onFailed, onWarning };
-  const now = () => (mode === "render" ? clock.current : performance.now() / 1000);
+  useLayoutEffect(() => {
+    cbs.current = { onReady, onShown, onFailed, onWarning };
+  });
+  const wallClock = usePausableClock(mode, paused);
+  const now = wallClock.now;
 
   useEffect(() => {
     const engine = new FallEngine(stageRef.current!, { mode, seed, onShown: (id) => cbs.current.onShown?.(id) });
@@ -277,7 +314,7 @@ const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
     let raf = 0;
     if (mode === "live") {
       const loop = () => {
-        engine.tick(performance.now() / 1000);
+        if (!wallClock.paused()) engine.tick(wallClock.now());
         raf = requestAnimationFrame(loop);
       };
       raf = requestAnimationFrame(loop);
@@ -373,10 +410,12 @@ const FallPlayer = forwardRef<PlayerHandle, PlayerProps>(function FallPlayer(
 
   useImperativeHandle(ref, () => ({
     engine: () => engineRef.current,
-    reserve: (id, lead, hold) => engineRef.current?.reserve(id, lead, hold, now()) ?? null,
+    reserve: (id, lead, hold) => {
+      const r = engineRef.current?.reserve(id, lead, hold, now()) ?? null;
+      return r && { ...r, showAt: wallClock.toReal(r.showAt) };
+    },
     advance: (s) => {
-      clock.current += s;
-      engineRef.current?.tick(clock.current);
+      engineRef.current?.tick(wallClock.advance(s));
     },
     readyCount: () => readyRef.current.size,
   }));

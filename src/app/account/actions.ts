@@ -25,10 +25,12 @@ import {
   type LandingSettings,
   type MotionSettings,
   type PlaylistSettings,
+  type PubmatSettings,
 } from "@/lib/settings";
 import { storage } from "@/lib/storage";
 import { checkEffect } from "@/wallmotion";
 import { setRecapLive } from "@/lib/recap";
+import { setPubmatLive } from "@/lib/pubmat";
 import { RecapSchema, RecapSize } from "@/recap/schema";
 import type { RecapSettings } from "@/recap/types";
 
@@ -509,6 +511,43 @@ export async function forceResync(id: string | null) {
   );
 }
 
+// ---------------- pubmat ----------------
+
+export async function savePubmat(input: PubmatSettings) {
+  return run(
+    "admin",
+    async (me) => {
+      const v = z
+        .object({
+          assetId: z.string().uuid().nullable(),
+          tallAssetId: z.string().uuid().nullable(),
+          fit: z.enum(["contain", "cover"]),
+          backdrop: z.enum(["blur", "color"]),
+          color: Hex,
+        })
+        .parse(input);
+      const ids = [v.assetId, v.tallAssetId].filter((x): x is string => !!x);
+      if (ids.length) {
+        const found = await db
+          .select({ id: assets.id })
+          .from(assets)
+          .where(and(eq(assets.eventId, me.eventId), inArray(assets.id, ids), eq(assets.kind, "image")));
+        if (found.length !== new Set(ids).size) throw new HttpError(400, "Pick an image uploaded to this event.");
+      }
+      await setSetting(me.eventId, "pubmat", v);
+      // nothing left to show: the walls go back to the photos
+      if (!ids.length) await updateSetting(me.eventId, "live", (cur) => ({ ...cur, pubmat: null }));
+      await bumpManifest(me.eventId);
+    },
+    ["/account/walls"],
+  );
+}
+
+/** Switch every wall to the pubmat, or back to the photos. */
+export async function showPubmatOnWalls(show: boolean) {
+  return run("admin", async (me) => await setPubmatLive(me.eventId, !!show), ["/account/walls"]);
+}
+
 // ---------------- assets ----------------
 
 export async function deleteAsset(id: string) {
@@ -520,9 +559,21 @@ export async function deleteAsset(id: string) {
         .where(and(eq(assets.eventId, me.eventId), eq(assets.id, z.string().uuid().parse(id))))
         .returning();
       if (a) await storage().delete(a.key).catch(() => {});
+      if (a) {
+        // the pubmat forgets a deleted image (and the walls go back to the photos if nothing is left)
+        const p = await getSetting(me.eventId, "pubmat");
+        if (p.assetId === a.id || p.tallAssetId === a.id) {
+          const next = await updateSetting(me.eventId, "pubmat", (cur) => ({
+            ...cur,
+            assetId: cur.assetId === a.id ? null : cur.assetId,
+            tallAssetId: cur.tallAssetId === a.id ? null : cur.tallAssetId,
+          }));
+          if (!next.assetId && !next.tallAssetId) await updateSetting(me.eventId, "live", (cur) => ({ ...cur, pubmat: null }));
+        }
+      }
       await bumpManifest(me.eventId);
     },
-    ["/account/design", "/account/guest"],
+    ["/account/design", "/account/guest", "/account/walls"],
   );
 }
 

@@ -47,7 +47,8 @@ export async function setRecapLive(eventId: string, play: boolean) {
     if (duration <= 0) throw new HttpError(400, "The recap has nothing to play yet. Add a scene with photos.");
     live = { startedAt: Date.now() + RECAP_LEAD_MS, duration };
   }
-  await updateSetting(eventId, "live", (cur) => ({ ...cur, recap: live }));
+  // the recap takes over from the pubmat, if it was up
+  await updateSetting(eventId, "live", (cur) => ({ ...cur, recap: live, pubmat: play ? null : cur.pubmat }));
   await bumpManifest(eventId);
   return live;
 }
