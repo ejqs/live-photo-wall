@@ -35,12 +35,17 @@ type Phase = "booked" | "appear" | "grow" | "hold" | "shrink";
 type Spot = {
   photoId: string;
   el: HTMLDivElement;
+  img: HTMLImageElement;
+  /** size at scale 1 */
   w: number;
   h: number;
   x: number;
   y: number;
   scale: number;
   rot: number;
+  /** size on screen right now */
+  dw: number;
+  dh: number;
   /** grown size */
   k: number;
   /** where it is allowed to grow (kept clear of other new photos, the QR and safe zones) */
@@ -51,8 +56,15 @@ type Spot = {
   times: { appear: number; grow: number; shrink: number };
   push: number;
   ease: (t: number) => number;
-  from?: { x: number; y: number; scale: number };
+  /** shrink: where it starts, how far along it is (eased) */
+  from?: { x: number; y: number; w: number; h: number; rot: number };
+  e: number;
+  /** the card it shrinks into, that card's size before and after, and how far it was pushed aside */
   join: Card | null;
+  to?: { w: number; h: number };
+  joinFrom?: { w: number; h: number; ox: number; oy: number };
+  /** cards in the join card's lane moved out of the way when that card takes the new photo's shape */
+  shifts: { card: Card; by: number }[];
   cap: HTMLDivElement | null;
 };
 
@@ -307,7 +319,6 @@ export class FallEngine implements EngineView {
     if (!this.W || !this.H) return;
 
     this.startWaiting(now);
-    for (const s of [...this.spots]) this.stepSpot(s, now);
 
     const step = this.base * 0.12 * dt;
     const follow = 1 - Math.pow(0.002, dt);
@@ -345,16 +356,30 @@ export class FallEngine implements EngineView {
           tx += (dx / d - dx) * strength;
           ty += (dy / d - dy) * strength;
         };
+        const joining = this.spots.find((s) => s.join === c);
         for (const s of this.spots) {
-          if (s.phase === "booked" || s.join === c) continue;
-          push(s.x, s.y, (s.w * s.scale) / 2 + this.base * 0.08, (s.h * s.scale) / 2 + this.base * 0.08, s.push);
+          if (s.phase === "booked" || s === joining) continue;
+          if (s.phase === "shrink" && s.from) {
+            // while it shrinks away, the room it made closes up where it was, so it glides over the others
+            // on its way to its card instead of shoving them, and neighbours drift back rather than snap back
+            const k = 1 - s.e;
+            push(s.from.x, s.from.y, (s.from.w / 2 + this.base * 0.08) * k, (s.from.h / 2 + this.base * 0.08) * k, s.push * k);
+          } else push(s.x, s.y, s.dw / 2 + this.base * 0.08, s.dh / 2 + this.base * 0.08, s.push);
         }
         for (const o of this.obstacles) push(o.x + o.w / 2, o.y + o.h / 2, o.w / 2 + this.base * 0.06, o.h / 2 + this.base * 0.06, 1);
-        c.ox += (tx - c.ox) * follow;
-        c.oy += (ty - c.oy) * follow;
+        if (joining?.joinFrom) {
+          // the card the photo lands on eases back into its lane in step with the shrink, instead of darting back
+          c.ox = joining.joinFrom.ox * (1 - joining.e) + tx * joining.e;
+          c.oy = joining.joinFrom.oy * (1 - joining.e) + ty * joining.e;
+        } else {
+          c.ox += (tx - c.ox) * follow;
+          c.oy += (ty - c.oy) * follow;
+        }
         c.el.style.transform = `translate3d(${bx + c.ox - c.w / 2}px,${by + c.oy - c.h / 2}px,0) rotate(${c.rot}deg)`;
       }
     }
+    // after the lanes moved, so a shrinking photo lines up with where its card is this frame
+    for (const s of [...this.spots]) this.stepSpot(s, now);
   }
 
   destroy() {
@@ -459,8 +484,11 @@ export class FallEngine implements EngineView {
       el,
       w,
       h,
+      img,
       x: place.x,
       y: place.y,
+      dw: w,
+      dh: h,
       scale: 0.9,
       rot: 0,
       k,
@@ -475,7 +503,9 @@ export class FallEngine implements EngineView {
       },
       push: clamp(this.num(np.push, 1), 0, 3),
       ease: easeFn(np.ease),
+      e: 0,
       join: null,
+      shifts: [],
       cap,
     };
     this.spots.push(s);
@@ -526,39 +556,85 @@ export class FallEngine implements EngineView {
       if (s.cap) s.cap.style.opacity = String(clamp(Math.min(t / 0.4, (s.hold - t) / 0.3), 0, 1));
       if (t >= s.hold) {
         this.nextPhase(s, "shrink", now);
-        s.from = { x: s.x, y: s.y, scale: s.scale };
-        s.join = this.nearestCard(s);
-        if (s.join) s.join.claimed = true;
+        this.startShrink(s);
       }
     } else if (s.phase === "shrink") {
       const p = progress(s.times.shrink);
       const e = s.ease(p);
+      const de = e - s.e;
+      s.e = e;
       const c = s.join;
       const from = s.from!;
-      if (c) {
+      if (c && s.to && s.joinFrom) {
+        // the card takes the new photo's shape as the photo comes down onto it, so nothing snaps at the end
+        c.w = s.joinFrom.w + (s.to.w - s.joinFrom.w) * e;
+        c.h = s.joinFrom.h + (s.to.h - s.joinFrom.h) * e;
+        c.el.style.width = `${c.w}px`;
+        c.el.style.height = `${c.h}px`;
+        for (const sh of s.shifts) sh.card.a += sh.by * de;
+        // the photo the card showed fades away under the new one, instead of vanishing in one frame
+        if (c.photoId) c.el.style.opacity = String(1 - e);
         const pos = this.screen(c);
-        const cx = pos.x + c.ox;
-        const cy = pos.y + c.oy;
-        s.x = from.x + (cx - from.x) * e;
-        s.y = from.y + (cy - from.y) * e;
-        s.scale = from.scale + (Math.max(c.w / s.w, c.h / s.h) - from.scale) * e;
-        s.rot = c.rot * e;
-        if (p > 0.7) c.el.style.visibility = "hidden";
+        s.x = from.x + (pos.x + c.ox - from.x) * e;
+        s.y = from.y + (pos.y + c.oy - from.y) * e;
+        s.dw = from.w + (s.to.w - from.w) * e;
+        s.dh = from.h + (s.to.h - from.h) * e;
+        s.rot = from.rot + (c.rot - from.rot) * e;
+        // its shadow settles to a falling photo's, so there's no pop when it hands over
+        s.el.style.boxShadow = `0 ${1 - 0.4 * e}cqh ${3 - 1.2 * e}cqh rgba(0,0,0,.5)`;
       } else {
-        s.scale = from.scale + (1 - from.scale) * e;
+        s.dw = from.w + (s.w - from.w) * e;
+        s.dh = from.h + (s.h - from.h) * e;
         s.el.style.opacity = String(1 - e);
       }
       if (p >= 1) {
-        if (c) {
-          this.assign(c, s.photoId);
-          c.el.style.visibility = "";
-          c.claimed = false;
-        }
+        if (c) this.handOver(s, c);
         this.dropSpot(s);
         return;
       }
     }
     this.place(s);
+  }
+
+  /** Pick the card to shrink into, and get ready to reshape it to the new photo. */
+  private startShrink(s: Spot) {
+    s.from = { x: s.x, y: s.y, w: s.dw, h: s.dh, rot: s.rot };
+    s.e = 0;
+    const c = (s.join = this.nearestCard(s));
+    if (!c) return;
+    c.claimed = true;
+    const to = this.cardSize(this.photos.get(s.photoId), c.size);
+    s.to = to;
+    s.joinFrom = { w: c.w, h: c.h, ox: c.ox, oy: c.oy };
+    // if the new shape is longer than the old one, make room in the lane, half ahead and half behind
+    const grow = this.ext(to) - this.ext(c);
+    s.shifts = [];
+    if (grow > 0) {
+      const gap = this.gap();
+      const ahead = c.lane.cards.filter((o) => o !== c && o.a > c.a).sort((x, y) => x.a - y.a);
+      const behind = c.lane.cards.filter((o) => o !== c && o.a < c.a).sort((x, y) => y.a - x.a);
+      const front = ahead[0] ? c.a + this.ext(to) / 2 + gap - (ahead[0].a - this.ext(ahead[0]) / 2) : 0;
+      const back = behind[0] ? behind[0].a + this.ext(behind[0]) / 2 + gap - (c.a - this.ext(to) / 2) : 0;
+      if (front > 0) for (const o of ahead) s.shifts.push({ card: o, by: front });
+      if (back > 0) for (const o of behind) s.shifts.push({ card: o, by: -back });
+    }
+  }
+
+  /** The new photo becomes the card's photo: its own (already decoded) image moves onto the card, so it can't blink. */
+  private handOver(s: Spot, c: Card) {
+    const img = s.img;
+    img.className = "lpw-fall-img";
+    c.img.replaceWith(img);
+    c.img = img;
+    c.photoId = s.photoId;
+    c.w = s.to?.w ?? c.w;
+    c.h = s.to?.h ?? c.h;
+    c.el.style.width = `${c.w}px`;
+    c.el.style.height = `${c.h}px`;
+    c.el.style.opacity = "";
+    c.el.style.visibility = "";
+    c.claimed = false;
+    s.join = null;
   }
 
   private nextPhase(s: Spot, phase: Phase, now: number) {
@@ -568,8 +644,12 @@ export class FallEngine implements EngineView {
 
   private place(s: Spot) {
     // size it for real instead of scaling, so the photo stays sharp when big
-    const w = s.w * Math.max(0, s.scale);
-    const h = s.h * Math.max(0, s.scale);
+    if (s.phase !== "shrink") {
+      s.dw = s.w * Math.max(0, s.scale);
+      s.dh = s.h * Math.max(0, s.scale);
+    }
+    const w = s.dw;
+    const h = s.dh;
     s.el.style.width = `${w}px`;
     s.el.style.height = `${h}px`;
     s.el.style.transform = `translate3d(${s.x - w / 2}px,${s.y - h / 2}px,0) rotate(${s.rot}deg)`;
@@ -577,9 +657,12 @@ export class FallEngine implements EngineView {
   }
 
   private dropSpot(s: Spot) {
-    if (s.join) {
-      s.join.claimed = false;
-      s.join.el.style.visibility = "";
+    const c = s.join;
+    if (c) {
+      // let go of a card it was shrinking into (the wall was rebuilt, or the photo taken off)
+      c.claimed = false;
+      c.el.style.opacity = "";
+      if (c.photoId) c.el.style.visibility = "";
     }
     s.el.remove();
     this.spots = this.spots.filter((x) => x !== s);
