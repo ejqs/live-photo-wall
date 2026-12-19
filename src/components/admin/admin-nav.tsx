@@ -17,6 +17,7 @@ const ITEMS: { href: string; label: string; min: Me["role"] }[] = [
   { href: "/account/motion", label: "Motion & timing", min: "admin" },
   { href: "/account/guest", label: "Guest page", min: "admin" },
   { href: "/account/walls", label: "Walls", min: "admin" },
+  { href: "/account/recap", label: "Recap video", min: "admin" },
   { href: "/account/landing", label: "Landing page", min: "admin" },
   { href: "/account/team", label: "Team", min: "owner" },
   { href: "/account/settings", label: "Event settings", min: "admin" },

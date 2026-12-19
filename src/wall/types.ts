@@ -40,6 +40,8 @@ export type WallManifest = {
   countdowns?: Record<string, "show" | "hide">;
   /** when each on-cue timer countdown was started (ISO, server clock), by layer id */
   timers?: Record<string, string>;
+  /** the recap is playing on every wall (Recap page or stats screen); the wall fetches it from /api/wall/recap */
+  recap?: { startedAt: number; duration: number } | null;
   fonts: WallFont[];
   assets: Record<string, string>;
   photos: WallPhoto[];

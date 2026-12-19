@@ -458,9 +458,10 @@ export function DesignEditor({
                 <AssetUpload accept={FONT_ACCEPT} label="Upload font" onUploaded={(a) => setAssets((s) => [...s, a])} />
                 <AssetUpload accept={IMAGE_ACCEPT} label="Upload PNG / SVG" onUploaded={(a) => setAssets((s) => [...s, a])} />
               </div>
-              {assets.length > 0 && (
+              {assets.some((a) => a.kind !== "audio") && (
                 <ul className="flex flex-col gap-1 text-sm">
-                  {assets.map((a) => (
+                  {/* songs belong to the Recap page */}
+                  {assets.filter((a) => a.kind !== "audio").map((a) => (
                     <li key={a.id} className="flex items-center gap-2">
                       {a.kind === "image" ? (
                         // eslint-disable-next-line @next/next/no-img-element
