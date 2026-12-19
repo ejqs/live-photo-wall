@@ -36,6 +36,13 @@ describe("recap timeline", () => {
     expect(mid[1].opacity).toBeCloseTo(0.5);
   });
 
+  it("plays an image scene only when its image exists", () => {
+    const img = { id: "i", type: "image" as const, assetId: "11111111-1111-4111-8111-111111111111", seconds: 4, fit: "contain" as const, backdrop: "blur" as const, motion: "still" as const };
+    expect(buildTimeline(data([img])).duration).toBe(0);
+    const d = { ...data([img, { ...img, id: "j", assetId: null }]), assets: { [img.assetId]: "/a/x" } };
+    expect(buildTimeline(d).scenes.map((s) => s.scene.id)).toEqual(["i"]);
+  });
+
   it("spreads collage photos evenly over pages", () => {
     expect(collagePages(0)).toEqual([]);
     expect(collagePages(7)).toEqual([7]);

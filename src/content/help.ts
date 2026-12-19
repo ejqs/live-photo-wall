@@ -105,12 +105,17 @@ The full instructions are below for reference.
     body: `
 The [Recap video](/account/recap) page puts together a short film of the event from **scenes** that play in order, each fading into the next:
 
-- **Title card**: text on a color or one of your Design images. Use it to open, to start a chapter, or to say thank you.
+- **Title card**: text on a color or an image. Use it to open, to start a chapter, or to say thank you. Its image can sit behind the text, or *be* the title (a logo or title graphic).
+- **Image**: one uploaded image on its own, such as the event pubmat, a title graphic or a sponsor slide. Show all of it (over a blurred copy or the recap background) or fill the screen. If the event has a pubmat, it's picked first.
 - **Highlight moment**: one photo you pick (roster or guest), big, with a line of text such as "The first dance". The camera moves slowly over it.
 - **Photos**: a run of the guests' photos, the roster, everyone's, or photos you hand-pick in order. Pick a style:
   - **Slideshow**: one photo at a time, full screen.
   - **Collage**: photos drop onto the screen like prints on a table, up to 7 at a time, with names and captions.
   - **Mosaic**: every photo at once in one big grid. A good ending.
+
+**Pasting images.** Copy an image (from Canva, a design app, a screenshot) and press ⌘V / Ctrl+V on the Recap page, or drop the file onto it. With an image or title scene open, it goes into that scene; otherwise it becomes a new image scene.
+
+**One background for every scene.** Under *Look & music*, pick a background image (your pubmat, a texture). It shows behind title cards, collages and the mosaic, and around photos instead of their blurred copy, so the whole recap looks consistent. Darken it with the slider so photos and text stand out.
 
 Guest photos approved for the wall join their scenes on their own, so you can build the recap before the event and it fills up as the night goes on. Photos taken off the wall are left out.
 

@@ -71,11 +71,13 @@ export function collagePages(n: number) {
   return Array.from({ length: pages }, (_, i) => base + (i < extra ? 1 : 0));
 }
 
-export function sceneDuration(scene: RecapScene, photos: RecapPhoto[]): number {
+export function sceneDuration(scene: RecapScene, photos: RecapPhoto[], assets: Record<string, string> = {}): number {
   const per = Math.max(0.4, (scene as RecapPhotosScene).perPhoto ?? 0);
   switch (scene.type) {
     case "title":
       return Math.max(1, scene.seconds);
+    case "image":
+      return scene.assetId && assets[scene.assetId] ? Math.max(1, scene.seconds) : 0;
     case "moment":
       return photos.length ? Math.max(1, scene.seconds) : 0;
     case "photos":
@@ -93,7 +95,7 @@ export function buildTimeline(data: RecapData): Timeline {
   let t = 0;
   data.recap.scenes.forEach((scene, index) => {
     const photos = scene.type === "photos" ? scenePhotos(scene, data.photos) : scene.type === "moment" ? [byId.get(scene.photoId ?? "")].filter((p): p is RecapPhoto => !!p) : [];
-    const dur = sceneDuration(scene, photos);
+    const dur = sceneDuration(scene, photos, data.assets);
     if (dur <= 0) return;
     const start = out.length ? t - SCENE_FADE : 0;
     out.push({ scene, index, start, dur, photos });

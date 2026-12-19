@@ -18,6 +18,22 @@ export type RecapTitleScene = SceneBase & {
   /** color behind the text; an image asset covers it when set */
   background: string;
   imageAssetId: string | null;
+  /** how much the background image is darkened so the text reads (0..0.9); missing = 0.35 */
+  dim?: number;
+  /** background: the image fills behind the text. title: the image IS the title (a logo or title graphic), centered in place of the text. Missing = background */
+  imageRole?: "background" | "title";
+};
+
+/** An uploaded image on its own: the event pubmat, a title graphic, a sponsor slide. */
+export type RecapImageScene = SceneBase & {
+  type: "image";
+  assetId: string | null;
+  seconds: number;
+  /** contain: the whole image shows; cover: it fills the screen, edges may be cut */
+  fit: "contain" | "cover";
+  /** around a contained image: a blurred copy of it, or the recap's background (image or color) */
+  backdrop: "blur" | "background";
+  motion: RecapMotion;
 };
 
 /** One photo, big, with a line of text: a moment the hosts want to highlight. */
@@ -56,15 +72,22 @@ export type RecapPhotosScene = SceneBase & {
   title: string;
 };
 
-export type RecapScene = RecapTitleScene | RecapMomentScene | RecapPhotosScene;
+export type RecapScene = RecapTitleScene | RecapImageScene | RecapMomentScene | RecapPhotosScene;
 
 export type RecapSettings = {
   scenes: RecapScene[];
   /** SystemFont key or font asset id, for titles */
   font: string;
   textColor: string;
-  /** behind collage and mosaic scenes */
+  /** behind collage and mosaic scenes (under the background image, if any) */
   background: string;
+  /**
+   * one image behind every scene, for a consistent look (a pubmat, a texture): behind title cards,
+   * collages and mosaics, and around photos instead of their blurred copy. null = none
+   */
+  backgroundAssetId: string | null;
+  /** how much the background image is darkened (0..0.9) */
+  backgroundDim: number;
   musicAssetId: string | null;
   /** 0..1 */
   musicVolume: number;
@@ -98,6 +121,8 @@ export const DEFAULT_RECAP: RecapSettings = {
   font: "display",
   textColor: "#ffffff",
   background: "#111111",
+  backgroundAssetId: null,
+  backgroundDim: 0.3,
   musicAssetId: null,
   musicVolume: 0.8,
   version: 0,
