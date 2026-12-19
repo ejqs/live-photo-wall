@@ -15,6 +15,17 @@ export type WallPhoto = {
   shown?: boolean;
 };
 
+export type WallPubmat = {
+  url: string;
+  /** for tall (portrait) walls, if the hosts uploaded one */
+  tallUrl: string | null;
+  fit: "contain" | "cover";
+  backdrop: "blur" | "color";
+  color: string;
+  /** ms epoch (server time) it was switched on; null = the photos are showing */
+  shownAt: number | null;
+};
+
 export type WallFont = { id: string; family: string; url: string };
 
 export type WallManifest = {
@@ -42,6 +53,8 @@ export type WallManifest = {
   timers?: Record<string, string>;
   /** the recap is playing on every wall (Recap page or stats screen); the wall fetches it from /api/wall/recap */
   recap?: { startedAt: number; duration: number } | null;
+  /** the event's pubmat, when one is uploaded; shownAt set = it covers the wall right now */
+  pubmat?: WallPubmat | null;
   fonts: WallFont[];
   assets: Record<string, string>;
   photos: WallPhoto[];

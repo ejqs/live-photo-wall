@@ -8,6 +8,7 @@ import { STATS_CHANNEL, STATS_VERSION, wallLog, watchdogStore, type LogEntry, ty
 import { countCached, registerServiceWorker, wallStore } from "@/wall/storage";
 import { imgUrl, type WallManifest } from "@/wall/types";
 import { WallRecap } from "@/recap/wall-recap";
+import { PubmatCover } from "@/wall/pubmat";
 
 export function WallApp() {
   const router = useRouter();
@@ -39,6 +40,11 @@ export function WallApp() {
   // a newer deploy is live: reload at a quiet moment so the wall runs the new code
   const update = useRef<{ build: string; at: number } | null>(null);
   const frames = useRef({ fps: null as number | null, slow: [] as number[] });
+  // the pubmat or the recap covers the whole wall: photos stand still, guest photos wait for it to end
+  const [pubmatCovered, setPubmatCovered] = useState(false);
+  const [recapCovering, setRecapCovering] = useState(false);
+  const covered = pubmatCovered || recapCovering;
+  const coveredRef = useRef(false);
   const note = useCallback((k: LogKind, m: string) => {
     logRef.current = wallLog.add(k, m);
   }, []);
@@ -120,6 +126,8 @@ export function WallApp() {
       const m = manifestRef.current;
       const p = player.current;
       if (!m || !p || !key || !fastLane.current.has(photoId)) return;
+      // nobody can see the photos right now: it lands once the wall is back
+      if (coveredRef.current) return;
       const r = p.reserve(photoId, m.playlist.fastLaneLead, m.playlist.fastLaneHold);
       if (!r) {
         if (attempt < 20) setTimeout(() => retryRef.current(photoId, attempt + 1), 1000);
@@ -143,6 +151,27 @@ export function WallApp() {
   useEffect(() => {
     retryRef.current = (id, attempt) => void tryReserve(id, attempt);
   }, [tryReserve]);
+
+  // ---- pubmat / recap covering the wall ----
+  useEffect(() => {
+    coveredRef.current = covered;
+    if (covered) return;
+    // back to the photos: new guest photos that came in meanwhile land now
+    for (const id of fastLane.current) if (player.current?.engine()?.isReady(id)) tryReserve(id);
+  }, [covered, tryReserve]);
+  const recap = manifest?.recap ?? null;
+  useEffect(() => {
+    const check = () => {
+      const t = recap ? Date.now() - recap.startedAt : -1;
+      setRecapCovering(!!recap && t > 0 && t < recap.duration * 1000);
+    };
+    const first = setTimeout(check, 0);
+    const i = recap ? setInterval(check, 500) : undefined;
+    return () => {
+      clearTimeout(first);
+      clearInterval(i);
+    };
+  }, [recap]);
 
   // ---- live events + heartbeat ----
   useEffect(() => {
@@ -445,6 +474,7 @@ export function WallApp() {
           failed.current.delete(id);
           if (fastLane.current.has(id)) tryReserve(id);
         }}
+        paused={covered}
         onShown={(id) => shownBatch.current.push(id)}
         onWarning={setWarning}
         onFailed={(id) => {
@@ -454,6 +484,7 @@ export function WallApp() {
           note("skip", `Couldn’t load ${p?.name ? `${p.name}’s photo` : `photo ${p?.hash.slice(0, 6) ?? id.slice(0, 6)}`}, skipped it`);
         }}
       />
+      {manifest.pubmat && <PubmatCover pubmat={manifest.pubmat} onCovered={setPubmatCovered} />}
       {key && manifest.recap && <WallRecap key={manifest.recap.startedAt} wallKey={key} live={manifest.recap} />}
       {(showStatus || (ready === 0 && total > 0)) && (
         <div className="fixed bottom-4 left-4 z-50 flex flex-col gap-1 rounded-lg bg-black/75 px-3 py-2 font-mono text-xs text-white">
@@ -493,6 +524,9 @@ function describeChange(prev: WallManifest, next: WallManifest) {
   if (prev.designVersion !== next.designVersion) parts.push(`design v${prev.designVersion} → v${next.designVersion}`);
   if (prev.motion.version !== next.motion.version) parts.push(`motion v${prev.motion.version} → v${next.motion.version}`);
   if (prev.wall.cols !== next.wall.cols || prev.wall.rows !== next.wall.rows) parts.push(`grid ${next.wall.cols}×${next.wall.rows}`);
+  const was = !!prev.pubmat?.shownAt;
+  const now = !!next.pubmat?.shownAt;
+  if (was !== now) parts.push(now ? "switched to the pubmat" : "back to the photos");
   return `Updated v${prev.version} → v${next.version}${parts.length ? ` (${parts.join(", ")})` : ""}`;
 }
 
