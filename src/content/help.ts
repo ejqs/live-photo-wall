@@ -37,6 +37,8 @@ A wall is any browser in full screen. For an LED wall, that's the computer conne
 
 **Stats window.** Open \`/wall/stats\` in a second window on the same computer to see what's coming up next, and to take a photo off the wall in a hurry. Its **Countdowns** panel shows or hides each countdown on every wall right now, with a fade. A countdown set to **a set length, on cue** (say 5 minutes) waits until you press **Start** there, then every wall counts down together; **Restart** starts it over and **Stop** resets it. **Auto** hands it back to the times set in Design. The choice is saved, so it holds if a wall reloads.
 
+**Pubmat.** Upload the event's pubmat (poster) at the bottom of the [Walls](/account/walls) page, with an optional portrait version for tall walls. **Show on every wall** (there, or the **Pubmat** panel of \`/wall/stats\`) fades every wall to it and hides everything else: photos, QR, text and countdowns. The photos stand still behind it, and new guest photos wait and land once you press **Back to photos**. Choose **Show the whole pubmat** (a blurred copy or a plain color fills the space around it) or **Fill the wall** (edges may be cut) for walls of a different shape. Playing the recap takes over from the pubmat. It is never in the after-event MP4.
+
 **If something looks stuck**, use "Reload" on the Walls page. The wall also reloads itself if nothing has changed for three minutes.
 `,
   },

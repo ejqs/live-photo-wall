@@ -225,6 +225,24 @@ export type SettingsMap = {
   live: LiveSettings;
   /** the same-day edit: a recap video made of scenes (Recap page) */
   recap: RecapSettings;
+  /** the event's pubmat (poster), shown full screen on every wall on cue */
+  pubmat: PubmatSettings;
+};
+
+/**
+ * The event's pubmat: one uploaded poster the hosts can switch every wall to (stats screen or
+ * Walls page). It covers everything (photos, QR, countdowns) until they switch back.
+ */
+export type PubmatSettings = {
+  /** the poster, any shape */
+  assetId: string | null;
+  /** optional second version for tall (portrait) walls */
+  tallAssetId: string | null;
+  /** contain: the whole poster shows, with a backdrop around it; cover: fills the wall, edges may be cut */
+  fit: "contain" | "cover";
+  /** what shows around a contained poster: a blurred copy of it, or a plain color */
+  backdrop: "blur" | "color";
+  color: string;
 };
 
 export type OnboardingSettings = {
@@ -245,6 +263,8 @@ export type LiveSettings = {
   timers: Record<string, string>;
   /** the recap is playing on every wall, from this moment (ms epoch, server time); null = not playing */
   recap: { startedAt: number; duration: number } | null;
+  /** the pubmat covers every wall since this moment (ms epoch, server time); null = not showing */
+  pubmat: { shownAt: number } | null;
 };
 
 export const DEFAULT_DESIGN: Design = {
@@ -304,7 +324,8 @@ export const DEFAULT_DESIGN: Design = {
 };
 
 export const DEFAULTS: SettingsMap = {
-  live: { countdowns: {}, timers: {}, recap: null },
+  live: { countdowns: {}, timers: {}, recap: null, pubmat: null },
+  pubmat: { assetId: null, tallAssetId: null, fit: "contain", backdrop: "blur", color: "#000000" },
   recap: DEFAULT_RECAP,
   onboarding: { completedAt: null, skipped: false, checklistHidden: false },
   event: { name: "Your Event", endsAt: null, retentionDays: 30, publicUrl: null },

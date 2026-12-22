@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { LiveRefresh } from "@/components/admin/live-refresh";
 import { PageHeader } from "@/components/admin/page-header";
+import { PubmatSettingsCard } from "@/components/admin/pubmat-settings";
 import { WallsManager } from "@/components/admin/walls-manager";
-import { wallList } from "@/lib/admin-data";
+import { assetList, wallList } from "@/lib/admin-data";
 import { appUrl } from "@/lib/env";
 import { requirePage } from "@/lib/session";
 import { getSettings } from "@/lib/settings";
@@ -12,7 +13,7 @@ export const metadata: Metadata = { title: "Walls" };
 
 export default async function WallsPage() {
   const me = await requirePage("admin");
-  const [walls, s] = await Promise.all([wallList(me.eventId), getSettings(me.eventId, ["manifest", "motion"])]);
+  const [walls, s, assets] = await Promise.all([wallList(me.eventId), getSettings(me.eventId, ["manifest", "motion", "pubmat", "live"]), assetList(me.eventId)]);
   return (
     <div className="flex flex-col gap-4">
       <LiveRefresh on={["walls", "manifest"]} />
@@ -34,6 +35,7 @@ export default async function WallsPage() {
         }))}
         now={serverNow()}
       />
+      <PubmatSettingsCard initial={s.pubmat} images={assets.filter((a) => a.kind === "image")} live={!!s.live.pubmat} />
     </div>
   );
 }

@@ -285,6 +285,7 @@ export function StatsApp() {
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
           <Countdowns manifest={manifest} wallKey={key} now={now} onNote={(m) => send({ type: "note", k: "admin", m })} />
+          <PubmatControl manifest={manifest} wallKey={key} onNote={(m) => send({ type: "note", k: "admin", m })} />
           <RecapControl manifest={manifest} wallKey={key} now={now} onNote={(m) => send({ type: "note", k: "admin", m })} />
           <Tiles stats={stale ? null : stats} swapRate={swapRate} now={now} />
           <section aria-labelledby="log-h" className="flex min-h-[260px] flex-1 flex-col gap-2.5 overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 px-4.5 py-4">
@@ -665,6 +666,59 @@ function Countdowns({ manifest, wallKey, now, onNote }: { manifest: WallManifest
           );
         })}
       </ul>
+    </section>
+  );
+}
+
+/** Switch every wall to the event's pubmat (Walls page), and back to the photos. */
+function PubmatControl({ manifest, wallKey, onNote }: { manifest: WallManifest | null; wallKey: string | null; onNote: (m: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  // what was just pressed, until the wall's manifest catches up
+  const [pending, setPending] = useState<{ shown: boolean; version: number | undefined } | null>(null);
+  const pubmat = manifest?.pubmat ?? null;
+  const live = pending && pending.version === manifest?.version ? pending.shown : !!pubmat?.shownAt;
+  const press = async (show: boolean) => {
+    if (!wallKey) return void toast.error("This window doesn’t know the wall key. Open it on the wall computer.");
+    setBusy(true);
+    try {
+      const res = await fetch("/api/wall/pubmat", { method: "POST", headers: { "Content-Type": "application/json", "x-wall-key": wallKey }, body: JSON.stringify({ action: show ? "show" : "hide" }) });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error ?? "Couldn’t reach the server. Try again.");
+      setPending({ shown: show, version: manifest?.version });
+      onNote(show ? "Switched every wall to the pubmat" : "Switched every wall back to the photos");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Couldn’t reach the server. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section aria-labelledby="pubmat-h" className="flex flex-wrap items-center gap-3 rounded-xl border border-zinc-800 bg-zinc-900 px-4.5 py-3">
+      <span className={cn("size-2 shrink-0 rounded-full", live ? "bg-emerald-400" : "bg-zinc-600")} aria-hidden />
+      {pubmat && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={pubmat.url} alt="" className="h-10 w-16 shrink-0 rounded bg-black object-contain" />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <h2 id="pubmat-h" className="text-[15px] font-semibold">
+          Pubmat
+        </h2>
+        <span className="text-xs text-zinc-400">
+          {!pubmat
+            ? "Upload the event’s pubmat on the Walls page to show it here."
+            : live
+              ? "Showing on every wall. Photos, QR and countdowns are hidden."
+              : "Fades every wall to the pubmat, hiding everything else, until you switch back."}
+        </span>
+      </div>
+      <button
+        type="button"
+        disabled={busy || !pubmat}
+        onClick={() => press(!live)}
+        className={cn("rounded-md px-3 py-1.5 text-xs font-medium disabled:opacity-60", live ? "bg-zinc-200 text-zinc-950" : "bg-emerald-500 text-emerald-950")}
+      >
+        {live ? "Back to photos" : "Show on every wall"}
+      </button>
     </section>
   );
 }
