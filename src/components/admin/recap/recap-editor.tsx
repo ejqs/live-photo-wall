@@ -18,12 +18,13 @@ import {
   StarIcon,
   Trash2Icon,
   TypeIcon,
+  UploadIcon,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { playRecapOnWalls, requestExport, saveRecap, deleteExport } from "@/app/account/actions";
-import { AUDIO_ACCEPT, AssetUpload } from "@/components/admin/asset-upload";
+import { AUDIO_ACCEPT, AssetUpload, IMAGE_ACCEPT } from "@/components/admin/asset-upload";
 import { ColorRow, SliderRow, SwitchRow, isHex } from "@/components/admin/controls";
 import { ExportStatus } from "@/components/admin/overview/downloads-panel";
 import { Badge } from "@/components/ui/badge";
@@ -42,7 +43,7 @@ import { cn } from "@/lib/utils";
 import { RecapMusic } from "@/recap/music";
 import { RecapStage, recapUrls, usePreload } from "@/recap/stage";
 import { buildTimeline, fmtTime, scenePhotos, type Timeline } from "@/recap/timeline";
-import { DEFAULT_RECAP, type RecapData, type RecapMomentScene, type RecapPhoto, type RecapPhotosScene, type RecapScene, type RecapSettings, type RecapTitleScene } from "@/recap/types";
+import { DEFAULT_RECAP, type RecapData, type RecapImageScene, type RecapMomentScene, type RecapPhoto, type RecapPhotosScene, type RecapScene, type RecapSettings, type RecapTitleScene } from "@/recap/types";
 import { imgUrl } from "@/wall/types";
 
 type Live = { startedAt: number; duration: number } | null;
@@ -51,6 +52,7 @@ const newId = () => Math.random().toString(36).slice(2, 10);
 
 function sceneLabel(s: RecapScene) {
   if (s.type === "title") return "Title card";
+  if (s.type === "image") return "Image";
   if (s.type === "moment") return "Highlight moment";
   const from = { guests: "Guest photos", roster: "Roster photos", all: "Everyone’s photos", picked: "Hand-picked photos" }[s.from];
   const style = { slideshow: "slideshow", collage: "collage", mosaic: "mosaic" }[s.style];
@@ -58,22 +60,25 @@ function sceneLabel(s: RecapScene) {
 }
 
 function SceneIcon({ s }: { s: RecapScene }) {
-  const Icon = s.type === "title" ? TypeIcon : s.type === "moment" ? StarIcon : ImagesIcon;
+  const Icon = s.type === "title" ? TypeIcon : s.type === "image" ? ImageIcon : s.type === "moment" ? StarIcon : ImagesIcon;
   return <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />;
 }
 
-const TYPE_COLORS: Record<RecapScene["type"], string> = { title: "bg-zinc-400", moment: "bg-amber-400", photos: "bg-sky-500" };
+const TYPE_COLORS: Record<RecapScene["type"], string> = { title: "bg-zinc-400", image: "bg-violet-500", moment: "bg-amber-400", photos: "bg-sky-500" };
 
 export function RecapEditor({
   initial,
   assets: initialAssets,
   recapExport,
   live,
+  pubmat = [],
 }: {
   initial: RecapData;
   assets: AssetItem[];
   recapExport: ExportView | null;
   live: Live;
+  /** the event pubmat's image ids, offered first in image pickers */
+  pubmat?: string[];
 }) {
   const router = useRouter();
   const [recap, setRecap] = useState<RecapSettings>(initial.recap);
@@ -132,6 +137,10 @@ export function RecapEditor({
     return () => clearInterval(id);
   }, [busy, router]);
 
+  const selectedRef = useRef(selected);
+  useEffect(() => {
+    selectedRef.current = selected;
+  }, [selected]);
   const setScene = (id: string, fn: (s: RecapScene) => RecapScene) => setRecap((r) => ({ ...r, scenes: r.scenes.map((s) => (s.id === id ? fn(s) : s)) }));
   const seekTo = (id: string) => {
     const s = tl.scenes.find((x) => x.scene.id === id);
@@ -143,7 +152,7 @@ export function RecapEditor({
   };
   const add = (scene: RecapScene) => {
     setRecap((r) => {
-      const at = r.scenes.findIndex((s) => s.id === selected);
+      const at = r.scenes.findIndex((s) => s.id === selectedRef.current);
       const scenes = [...r.scenes];
       scenes.splice(at < 0 ? scenes.length : at + 1, 0, scene);
       return { ...r, scenes };
@@ -208,11 +217,83 @@ export function RecapEditor({
     return () => window.removeEventListener("keydown", onKey);
   }, [togglePlay]);
 
+  // paste (Cmd/Ctrl+V) or drop an image anywhere on the page: it goes into the open image or title
+  // scene, or becomes a new image scene after it
+  const recapRef = useRef(recap);
+  useEffect(() => {
+    recapRef.current = recap;
+  }, [recap]);
+  const upload = useCallback(async (file: File): Promise<AssetItem | null> => {
+    const ext = (file.type.split("/")[1] ?? "png").replace("jpeg", "jpg").replace("svg+xml", "svg");
+    const name = file.name && file.name !== "image.png" ? file.name : `pasted-image-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.${ext}`;
+    const form = new FormData();
+    form.set("file", new File([file], name, { type: file.type }));
+    const res = await fetch("/api/admin/assets", { method: "POST", body: form });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      toast.error(body.error ?? "Couldn’t upload that image.");
+      return null;
+    }
+    const a = { ...body.asset, bytes: file.size } as AssetItem;
+    setAssets((list) => [...list, a]);
+    return a;
+  }, []);
+  const placeImage = useCallback(
+    async (file: File) => {
+      const a = await upload(file);
+      if (!a) return;
+      const cur = recapRef.current.scenes.find((x) => x.id === selectedRef.current);
+      if (cur?.type === "image") {
+        setScene(cur.id, (x) => ({ ...x, assetId: a.id }) as RecapScene);
+        toast.success("Image placed in the selected scene");
+      } else if (cur?.type === "title") {
+        // a pasted graphic on a title card is most often the title itself (a logo, a title graphic)
+        setScene(cur.id, (x) => ({ ...x, imageAssetId: a.id, imageRole: "title" }) as RecapScene);
+        toast.success("Image used as the title. Switch it to the background in the scene if you prefer.");
+      } else {
+        add(imageScene(a.id));
+        toast.success("Added an image scene");
+      }
+    },
+    [upload],
+  );
+  useEffect(() => {
+    const fileOf = (items: DataTransferItemList | undefined) => {
+      for (const it of Array.from(items ?? [])) if (it.kind === "file" && it.type.startsWith("image/")) return it.getAsFile();
+      return null;
+    };
+    const onPaste = (e: ClipboardEvent) => {
+      const f = fileOf(e.clipboardData?.items);
+      if (!f) return;
+      e.preventDefault();
+      void placeImage(f);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (Array.from(e.dataTransfer?.items ?? []).some((it) => it.kind === "file")) e.preventDefault();
+    };
+    const onDrop = (e: DragEvent) => {
+      const f = fileOf(e.dataTransfer?.items);
+      if (!f) return;
+      e.preventDefault();
+      void placeImage(f);
+    };
+    window.addEventListener("paste", onPaste);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("drop", onDrop);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("drop", onDrop);
+    };
+  }, [placeImage]);
+  const images = useMemo(() => ({ images: assets.filter((a) => a.kind === "image"), pubmat, upload }), [assets, pubmat, upload]);
+
   const musicUrl = recap.musicAssetId ? (data.assets[recap.musicAssetId] ?? null) : null;
   // eslint-disable-next-line react-hooks/purity -- re-rendered after each press; a stale label only lasts until then
   const liveNow = live && Date.now() < live.startedAt + live.duration * 1000;
 
   return (
+    <ImagesContext value={images}>
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(360px,440px)]">
       <div className="flex min-w-0 flex-col gap-4 xl:sticky xl:top-6">
         <Card className="gap-3 py-3">
@@ -306,7 +387,10 @@ export function RecapEditor({
         <Card>
           <CardHeader>
             <CardTitle>Scenes</CardTitle>
-            <CardDescription>The recap plays these in order, each fading into the next. Click one to edit it.</CardDescription>
+            <CardDescription>
+              The recap plays these in order, each fading into the next. Click one to edit it. Paste (⌘V / Ctrl+V) or drop an image anywhere here to add it as a scene, or to put it in the open
+              image or title scene.
+            </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
             {recap.scenes.length === 0 && <p className="text-sm text-muted-foreground">No scenes yet. Add one below.</p>}
@@ -321,7 +405,7 @@ export function RecapEditor({
                       <SceneIcon s={s} />
                       <span className="flex min-w-0 flex-col">
                         <span className="truncate text-sm font-medium">{sceneLabel(s)}</span>
-                        <span className="truncate text-xs text-muted-foreground">{sceneSummary(s, data)}</span>
+                        <span className="truncate text-xs text-muted-foreground">{sceneSummary(s, data, assets)}</span>
                       </span>
                     </button>
                     {timed ? <Badge variant="secondary">{fmtTime(timed.dur)}</Badge> : <Badge variant="outline">skipped</Badge>}
@@ -336,7 +420,7 @@ export function RecapEditor({
                   </div>
                   {open && (
                     <div className="flex flex-col gap-4 border-t p-3">
-                      <SceneForm scene={s} data={data} assets={assets} onChange={(fn) => setScene(s.id, fn)} />
+                      <SceneForm scene={s} data={data} onChange={(fn) => setScene(s.id, fn)} />
                       <div className="flex gap-2">
                         <Button size="sm" variant="outline" onClick={() => duplicate(s)}>
                           <CopyIcon data-icon="inline-start" />
@@ -378,6 +462,10 @@ export function RecapEditor({
                   <DropdownMenuItem onSelect={() => add(photosScene("picked"))}>
                     <ImagesIcon />
                     Hand-picked photos
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => add(imageScene(pubmat[0] && assets.some((a) => a.id === pubmat[0]) ? pubmat[0] : null))}>
+                    <ImageIcon />
+                    Image (pubmat, title graphic, sponsor slide)
                   </DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => add({ id: newId(), type: "title", text: "", subtitle: "", seconds: 4, background: "#000000", imageAssetId: null })}>
                     <TypeIcon />
@@ -427,8 +515,18 @@ export function RecapEditor({
               </Field>
               <div className="grid gap-4 sm:grid-cols-2">
                 <ColorRow label="Text color" value={recap.textColor} onChange={(textColor) => setRecap((r) => ({ ...r, textColor }))} />
-                <ColorRow label="Collage & mosaic background" value={recap.background} onChange={(background) => setRecap((r) => ({ ...r, background }))} />
+                <ColorRow label="Background color" value={recap.background} onChange={(background) => setRecap((r) => ({ ...r, background }))} />
               </div>
+              <Field>
+                <FieldLabel>Background image for every scene</FieldLabel>
+                <ImagePick value={recap.backgroundAssetId} onChange={(backgroundAssetId) => setRecap((r) => ({ ...r, backgroundAssetId }))} />
+                <FieldDescription>
+                  One image behind the whole recap for a consistent look, such as your pubmat or a texture. It shows behind title cards and collages, and around photos instead of their blurred copy.
+                </FieldDescription>
+              </Field>
+              {recap.backgroundAssetId && (
+                <SliderRow label="Darken the background" min={0} max={0.9} step={0.05} value={recap.backgroundDim} onChange={(backgroundDim) => setRecap((r) => ({ ...r, backgroundDim }))} format={(v) => `${Math.round(v * 100)}%`} hint="So photos and text stand out on it." />
+              )}
               <Field>
                 <FieldLabel>Music</FieldLabel>
                 <div className="flex flex-wrap items-center gap-2">
@@ -469,6 +567,7 @@ export function RecapEditor({
         </Card>
       </div>
     </div>
+    </ImagesContext>
   );
 }
 
@@ -488,8 +587,9 @@ function photosScene(from: RecapPhotosScene["from"]): RecapPhotosScene {
   };
 }
 
-function sceneSummary(s: RecapScene, data: RecapData) {
+function sceneSummary(s: RecapScene, data: RecapData, images: AssetItem[]) {
   if (s.type === "title") return s.text || "No text yet";
+  if (s.type === "image") return images.find((a) => a.id === s.assetId)?.name ?? "Pick or paste an image";
   if (s.type === "moment") {
     if (!s.photoId) return "Pick a photo";
     return s.title || "No text";
@@ -537,7 +637,7 @@ function TimelineBar({ tl, t, selected, onSeek, onSelect }: { tl: Timeline; t: n
           style={{ left: `${(s.start / tl.duration) * 100}%`, width: `calc(${(s.dur / tl.duration) * 100}% - 2px)` }}
           title={sceneLabel(s.scene)}
         >
-          <span className="truncate">{s.scene.type === "title" ? s.scene.text : s.scene.type === "moment" ? s.scene.title || "Moment" : `${s.photos.length} photos`}</span>
+          <span className="truncate">{s.scene.type === "title" ? s.scene.text : s.scene.type === "image" ? "Image" : s.scene.type === "moment" ? s.scene.title || "Moment" : `${s.photos.length} photos`}</span>
         </div>
       ))}
       <div className="pointer-events-none absolute -top-1 -bottom-1 w-0.5 bg-foreground" style={{ left: `${(t / tl.duration) * 100}%` }} />
@@ -549,14 +649,14 @@ function NumberRow({ label, value, onChange, min, max, step = 0.5, unit = "s", h
   return <SliderRow label={label} value={value} onChange={onChange} min={min} max={max} step={step} format={(v) => `${v}${unit}`} hint={hint} />;
 }
 
-function SceneForm({ scene, data, assets, onChange }: { scene: RecapScene; data: RecapData; assets: AssetItem[]; onChange: (fn: (s: RecapScene) => RecapScene) => void }) {
-  if (scene.type === "title") return <TitleForm s={scene} assets={assets} set={(p) => onChange((s) => ({ ...(s as RecapTitleScene), ...p }))} />;
+function SceneForm({ scene, data, onChange }: { scene: RecapScene; data: RecapData; onChange: (fn: (s: RecapScene) => RecapScene) => void }) {
+  if (scene.type === "title") return <TitleForm s={scene} shared={!!data.recap.backgroundAssetId} set={(p) => onChange((s) => ({ ...(s as RecapTitleScene), ...p }))} />;
+  if (scene.type === "image") return <ImageForm s={scene} shared={!!data.recap.backgroundAssetId} set={(p) => onChange((s) => ({ ...(s as RecapImageScene), ...p }))} />;
   if (scene.type === "moment") return <MomentForm s={scene} data={data} set={(p) => onChange((s) => ({ ...(s as RecapMomentScene), ...p }))} />;
   return <PhotosForm s={scene} data={data} set={(p) => onChange((s) => ({ ...(s as RecapPhotosScene), ...p }))} />;
 }
 
-function TitleForm({ s, assets, set }: { s: RecapTitleScene; assets: AssetItem[]; set: (p: Partial<RecapTitleScene>) => void }) {
-  const images = assets.filter((a) => a.kind === "image");
+function TitleForm({ s, shared, set }: { s: RecapTitleScene; shared: boolean; set: (p: Partial<RecapTitleScene>) => void }) {
   return (
     <FieldGroup>
       <Field>
@@ -568,30 +668,122 @@ function TitleForm({ s, assets, set }: { s: RecapTitleScene; assets: AssetItem[]
         <Input id={`${s.id}-sub`} value={s.subtitle} maxLength={200} onChange={(e) => set({ subtitle: e.target.value })} placeholder="Optional" />
       </Field>
       <NumberRow label="Length" value={s.seconds} min={1} max={20} onChange={(seconds) => set({ seconds })} />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <ColorRow label="Background" value={s.background} onChange={(background) => set({ background })} />
-        <Field>
-          <FieldLabel>Background image</FieldLabel>
-          <Select value={s.imageAssetId ?? "none"} onValueChange={(v) => set({ imageAssetId: v === "none" ? null : v })}>
-            <SelectTrigger className="w-full">
-              <ImageIcon />
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="none">None</SelectItem>
-                {images.map((a) => (
-                  <SelectItem key={a.id} value={a.id}>
-                    {a.name}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-          <FieldDescription>Images uploaded on the Design page.</FieldDescription>
-        </Field>
-      </div>
+      <Field>
+        <FieldLabel>Image</FieldLabel>
+        <ImagePick value={s.imageAssetId} onChange={(imageAssetId) => set({ imageAssetId })} />
+        {s.imageAssetId && (
+          <ToggleGroup type="single" variant="outline" size="sm" value={s.imageRole ?? "background"} onValueChange={(v) => v && set({ imageRole: v as "background" | "title" })}>
+            <ToggleGroupItem value="title">As the title</ToggleGroupItem>
+            <ToggleGroupItem value="background">Behind the text</ToggleGroupItem>
+          </ToggleGroup>
+        )}
+        <FieldDescription>
+          {s.imageAssetId && s.imageRole === "title"
+            ? "The image shows in place of the text, like a logo or title graphic. The smaller line stays under it."
+            : `Or paste one while this scene is open.${shared ? " Without one, the recap’s background image shows." : ""}`}
+        </FieldDescription>
+      </Field>
+      {s.imageAssetId && s.imageRole !== "title" ? (
+        <SliderRow label="Darken the image" min={0} max={0.9} step={0.05} value={s.dim ?? 0.35} onChange={(dim) => set({ dim })} format={(v) => `${Math.round(v * 100)}%`} hint="So the text reads over it. 0% shows the image as it is." />
+      ) : (
+        !shared && <ColorRow label="Background color" value={s.background} onChange={(background) => set({ background })} />
+      )}
     </FieldGroup>
+  );
+}
+
+function ImageForm({ s, shared, set }: { s: RecapImageScene; shared: boolean; set: (p: Partial<RecapImageScene>) => void }) {
+  return (
+    <FieldGroup>
+      <Field>
+        <FieldLabel>Image</FieldLabel>
+        <ImagePick value={s.assetId} onChange={(assetId) => set({ assetId })} allowNone={false} />
+        <FieldDescription>Your pubmat, a title graphic, a sponsor slide. Paste one (⌘V / Ctrl+V) while this scene is open to swap it.</FieldDescription>
+      </Field>
+      <NumberRow label="Length" value={s.seconds} min={1} max={30} onChange={(seconds) => set({ seconds })} />
+      <Field>
+        <FieldLabel>Fit</FieldLabel>
+        <ToggleGroup type="single" variant="outline" size="sm" value={s.fit} onValueChange={(v) => v && set({ fit: v as RecapImageScene["fit"] })}>
+          <ToggleGroupItem value="contain">Show all of it</ToggleGroupItem>
+          <ToggleGroupItem value="cover">Fill the screen</ToggleGroupItem>
+        </ToggleGroup>
+        <FieldDescription>{s.fit === "contain" ? "The whole image shows, with a backdrop around it." : "It fills the screen; edges that don’t fit are cut."}</FieldDescription>
+      </Field>
+      {s.fit === "contain" && (
+        <Field>
+          <FieldLabel>Around it</FieldLabel>
+          <ToggleGroup type="single" variant="outline" size="sm" value={s.backdrop} onValueChange={(v) => v && set({ backdrop: v as RecapImageScene["backdrop"] })}>
+            <ToggleGroupItem value="blur">Blurred copy</ToggleGroupItem>
+            <ToggleGroupItem value="background">{shared ? "Recap background" : "Background color"}</ToggleGroupItem>
+          </ToggleGroup>
+        </Field>
+      )}
+      <Field>
+        <FieldLabel>Camera move</FieldLabel>
+        <ToggleGroup type="single" variant="outline" size="sm" value={s.motion} onValueChange={(v) => v && set({ motion: v as RecapImageScene["motion"] })}>
+          <ToggleGroupItem value="still">Still</ToggleGroupItem>
+          <ToggleGroupItem value="zoom-in">Slow zoom in</ToggleGroupItem>
+          <ToggleGroupItem value="zoom-out">Zoom out</ToggleGroupItem>
+          <ToggleGroupItem value="pan">Pan</ToggleGroupItem>
+        </ToggleGroup>
+      </Field>
+    </FieldGroup>
+  );
+}
+
+function imageScene(assetId: string | null): RecapImageScene {
+  return { id: newId(), type: "image", assetId, seconds: 5, fit: "contain", backdrop: "blur", motion: "still" };
+}
+
+type ImagesValue = { images: AssetItem[]; pubmat: string[]; upload: (file: File) => Promise<AssetItem | null> };
+const ImagesContext = createContext<ImagesValue>({ images: [], pubmat: [], upload: async () => null });
+
+/** Pick one of the event's uploaded images (the pubmat first), or upload a new one. */
+function ImagePick({ value, onChange, allowNone = true }: { value: string | null; onChange: (id: string | null) => void; allowNone?: boolean }) {
+  const { images, pubmat, upload } = use(ImagesContext);
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const sorted = [...images].sort((a, b) => Number(pubmat.includes(b.id)) - Number(pubmat.includes(a.id)));
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Select value={value ?? "none"} onValueChange={(v) => onChange(v === "none" ? null : v)}>
+        <SelectTrigger className="min-w-48 flex-1">
+          <SelectValue placeholder="Pick an image" />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {(allowNone || !value) && <SelectItem value="none">{allowNone ? "None" : "Pick an image"}</SelectItem>}
+            {sorted.map((a) => (
+              <SelectItem key={a.id} value={a.id}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={a.url} alt="" className="size-6 rounded-sm bg-muted object-contain" />
+                <span className="truncate">{a.name}</span>
+                {pubmat.includes(a.id) && <Badge variant="secondary">Pubmat</Badge>}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+      <input
+        ref={input}
+        type="file"
+        accept={IMAGE_ACCEPT}
+        hidden
+        onChange={async (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          setBusy(true);
+          const a = await upload(f);
+          setBusy(false);
+          e.target.value = "";
+          if (a) onChange(a.id);
+        }}
+      />
+      <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => input.current?.click()}>
+        <UploadIcon data-icon="inline-start" />
+        {busy ? "Uploading…" : "Upload"}
+      </Button>
+    </div>
   );
 }
 
